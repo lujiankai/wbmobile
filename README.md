@@ -3,7 +3,7 @@
 > 把 WorkBuddy 装进手机之后，从登录、对话到扩展能力（技能、记忆、无线调试、虚拟屏、飞书连接器），这一份文档讲清楚每一步怎么走。  
 > WB 手机版 2.0.0-alpha75
 
-本仓库为 WorkBuddy 手机版 2.0.0-alpha75（Android arm64）的 Flutter / Android 源码与安装包。安装包位于 `dist/wb-2.0.0-alpha75-arm64.apk`。
+本仓库为 WorkBuddy 手机版 2.0.0-alpha75（Android arm64）的 Flutter / Android 源码与安装包。
 
 ---
 
