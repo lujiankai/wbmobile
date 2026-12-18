@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WorkBuddy 手机版 · 完整使用指导</title>
+<style>
+  :root{
+    --bg:#ffffff; --bg2:#f4f6f9; --bg3:#eef2f7; --surface:#ffffff;
+    --line:#dde5ee; --line2:#c6d1de;
+    --tx:#1b2027; --tx2:#57626f; --tx3:#8a95a3;
+    --acc:#2f6feb; --acc-soft:#e8f0fe; --acc-line:#c3d9fd;
+    --ok:#1a7f37; --ok-soft:#e6f4ea; --ok-line:#b7dfc4;
+    --warn:#9a6700; --warn-soft:#fff6e0; --warn-line:#f0d99a;
+    --err:#cf222e; --err-soft:#fdecee; --err-line:#f5c2c8;
+    --code-bg:#f2f5f9; --mono:"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+    --r:12px;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg2); color:var(--tx);
+    font:15px/1.78 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  }
+  .wrap{max-width:900px; margin:0 auto; padding:0 20px 80px}
+  @media (max-width:560px){ .wrap{padding:0 14px 56px} }
+
+  header{
+    background:linear-gradient(165deg,#1e2733,#131920 60%,#0f141a);
+    color:#eef2f7; padding:36px 0 32px; margin-bottom:26px;
+  }
+  header .wrap{padding-bottom:0}
+  .eyebrow{font-size:12.5px; letter-spacing:.09em; color:#8fa3bd; margin:0 0 9px}
+  h1{font-size:26px; font-weight:600; margin:0 0 11px; letter-spacing:-.015em}
+  .sub{color:#a8b6c8; font-size:13.5px; margin:0; max-width:640px; line-height:1.7}
+  .ver{display:inline-block; margin-top:16px; padding:3px 11px; border-radius:99px;
+    background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.17);
+    font-size:12px; font-family:var(--mono); color:#c8d6e6}
+
+  nav.toc{
+    background:var(--surface); border:1px solid var(--line); border-radius:var(--r);
+    padding:17px 19px; margin-bottom:26px;
+  }
+  nav.toc h2{font-size:12.5px; color:var(--tx3); font-weight:600; margin:0 0 11px;
+    text-transform:uppercase; letter-spacing:.07em}
+  nav.toc ol{margin:0; padding-left:20px; columns:2; column-gap:30px}
+  @media (max-width:600px){ nav.toc ol{columns:1} }
+  nav.toc li{margin:4px 0; break-inside:avoid}
+  nav.toc a{color:var(--acc); text-decoration:none; font-size:13.5px}
+  nav.toc a:hover{text-decoration:underline}
+
+  section{
+    background:var(--surface); border:1px solid var(--line); border-radius:var(--r);
+    padding:23px 25px; margin-bottom:18px;
+  }
+  @media (max-width:560px){ section{padding:18px 15px} }
+  h2.sec{
+    font-size:18.5px; font-weight:600; margin:0 0 6px; padding-bottom:13px;
+    border-bottom:1px solid var(--line); display:flex; align-items:center; gap:11px;
+  }
+  h2.sec .num{
+    display:inline-flex; align-items:center; justify-content:center;
+    width:27px; height:27px; border-radius:8px; background:var(--acc-soft);
+    color:var(--acc); font-size:13px; font-weight:600; flex:none;
+  }
+  h3{font-size:15.5px; font-weight:600; margin:24px 0 9px}
+  h3:first-of-type{margin-top:16px}
+  h4{font-size:13.5px; font-weight:600; margin:17px 0 6px; color:var(--tx2)}
+  p{margin:9px 0}
+  ul,ol{margin:9px 0; padding-left:22px}
+  li{margin:5px 0}
+  strong{font-weight:600}
+  a{color:var(--acc)}
+  .lead{font-size:14.5px; color:var(--tx2); margin:0 0 4px}
+
+  .step{display:flex; gap:13px; padding:12px 0; border-bottom:1px dashed var(--line)}
+  .step:last-child{border-bottom:none}
+  .step .n{
+    flex:none; width:23px; height:23px; border-radius:50%; margin-top:3px;
+    background:var(--acc); color:#fff; font-size:12px; font-weight:600;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .step .body{flex:1; min-width:0}
+  .step .body > :first-child{margin-top:0}
+  .step .body > :last-child{margin-bottom:0}
+
+  code{
+    font-family:var(--mono); font-size:12.5px; background:var(--code-bg);
+    padding:2px 6px; border-radius:5px; color:#0b4f9e; word-break:break-all;
+  }
+  pre{
+    background:#1b212b; color:#dbe3ee; padding:14px 16px; border-radius:10px;
+    overflow-x:auto; margin:13px 0; font-size:12.5px; line-height:1.75;
+  }
+  pre code{background:none; color:inherit; padding:0; font-size:12.5px; word-break:normal}
+  pre .c{color:#8593a6}
+  pre .k{color:#79b8ff}
+  pre .s{color:#9fd69f}
+
+  .tw{overflow-x:auto; margin:15px 0; -webkit-overflow-scrolling:touch}
+  table{border-collapse:collapse; width:100%; font-size:13px; min-width:460px}
+  th,td{border:1px solid var(--line); padding:9px 11px; text-align:left; vertical-align:top}
+  th{background:var(--bg3); font-weight:600; color:var(--tx2); white-space:nowrap}
+  td code{white-space:nowrap}
+
+  .box{border-radius:10px; padding:13px 15px; margin:14px 0; border:1px solid; font-size:13.5px}
+  .box > :first-child{margin-top:0}
+  .box > :last-child{margin-bottom:0}
+  .box .t{font-weight:600; display:block; margin-bottom:5px}
+  .info{background:var(--acc-soft); border-color:var(--acc-line); color:#12305e}
+  .warn{background:var(--warn-soft); border-color:var(--warn-line); color:#5f4200}
+  .ok{background:var(--ok-soft); border-color:var(--ok-line); color:#0f5323}
+  .err{background:var(--err-soft); border-color:var(--err-line); color:#8c1d26}
+
+  .cards{display:grid; grid-template-columns:repeat(auto-fit,minmax(218px,1fr)); gap:12px; margin:15px 0}
+  .card{border:1px solid var(--line); border-radius:10px; padding:13px 14px; background:var(--bg2)}
+  .card h4{margin:0 0 5px; color:var(--tx); font-size:13.5px}
+  .card p{margin:0; font-size:12.5px; color:var(--tx2); line-height:1.65}
+
+  .tools{display:grid; gap:9px; margin:14px 0}
+  .tool{border:1px solid var(--line); border-radius:9px; padding:11px 13px; background:var(--bg2)}
+  .tool .nm{font-family:var(--mono); font-size:12.5px; color:var(--acc); font-weight:600}
+  .tool .ds{font-size:12.5px; color:var(--tx2); margin-top:3px; line-height:1.6}
+
+  .menu{list-style:none; margin:12px 0; padding:0}
+  .menu li{
+    display:flex; gap:11px; align-items:baseline; padding:9px 0;
+    border-bottom:1px solid var(--line); margin:0;
+  }
+  .menu li:last-child{border-bottom:none}
+  .menu .mk{
+    flex:none; min-width:74px; font-weight:600; font-size:13.5px; color:var(--tx);
+  }
+  .menu .md{flex:1; font-size:13px; color:var(--tx2)}
+
+  .anchor{scroll-margin-top:16px}
+  footer{color:var(--tx3); font-size:12.5px; text-align:center; padding:24px 20px 10px; line-height:1.9}
+
+  @media print{
+    body{background:#fff}
+    header{background:#1e2733 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact}
+    nav.toc{display:none}
+    section{break-inside:avoid; page-break-inside:avoid; border-color:#ccc}
+    .box,pre,.card,th,.step{-webkit-print-color-adjust:exact; print-color-adjust:exact}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <p class="eyebrow">WorkBuddy 手机版</p>
+    <h1>完整使用指导</h1>
+    <p class="sub">把 WorkBuddy 装进手机之后，从登录、对话到扩展能力（技能、记忆、无线调试、虚拟屏、飞书连接器），这一份文档讲清楚每一步怎么走。</p>
+    <span class="ver">WB 手机版 2.0.0-alpha75</span>
+  </div>
+</header>
+
+<div class="wrap">
+
+<nav class="toc">
+  <h2>目录</h2>
+  <ol>
+    <li><a href="#s1">30 秒上手</a></li>
+    <li><a href="#s2">界面总览</a></li>
+    <li><a href="#s3">登录账号</a></li>
+    <li><a href="#s4">对话：怎么用</a></li>
+    <li><a href="#s5">模型与权限模式</a></li>
+    <li><a href="#s6">对话视图 vs 轨迹视图</a></li>
+    <li><a href="#s7">侧边栏菜单逐项详解</a></li>
+    <li><a href="#s8">技能与插件市场</a></li>
+    <li><a href="#s9">智能记忆</a></li>
+    <li><a href="#s10">无线调试</a></li>
+    <li><a href="#s11">虚拟屏</a></li>
+    <li><a href="#s12">飞书连接器</a></li>
+    <li><a href="#s13">运行环境与权限</a></li>
+    <li><a href="#s14">常见问题排查</a></li>
+    <li><a href="#s15">速查表</a></li>
+  </ol>
+</nav>
+
+<!-- ══════════ 1 ══════════ -->
+<section id="s1" class="anchor">
+  <h2 class="sec"><span class="num">1</span>30 秒上手</h2>
+
+  <p class="lead">WorkBuddy 手机版把完整的 AI 助手装进了手机：它有真正的本地引擎、能读写你手机上的文件、能执行命令，也能接上你的飞书。</p>
+
+  <div class="step">
+    <div class="n">1</div>
+    <div class="body">
+      <h4>登录</h4>
+      <p>首次打开会弹出登录页，按提示选站点登录。详见 <a href="#s3">第 3 节</a>。</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="n">2</div>
+    <div class="body">
+      <h4>直接说话</h4>
+      <p>底部输入框打字发送，<strong>回车是换行，右边圆箭头才是发送</strong>。</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="n">3</div>
+    <div class="body">
+      <h4>需要动手时就让它动手</h4>
+      <p>默认权限模式是「每次询问」，AI 想改文件或跑命令时会弹窗问你。可以到 <a href="#s5">模型与参数</a> 里调。</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="n">4</div>
+    <div class="body">
+      <h4>扩展能力</h4>
+      <p>左边 <strong>☰</strong> 菜单里有技能、记忆、无线调试、虚拟屏、飞书连接器等，<a href="#s7">第 7 节</a> 逐项讲。</p>
+    </div>
+  </div>
+
+  <div class="box info">
+    <span class="t">引擎在后台常驻</span>
+    首次打开 App 会启动一个本地引擎进程，它就是 AI 的大脑。App 被切后台、甚至划掉，引擎仍在（由前台服务保活），回来继续用就行。如果提示「连不上引擎」，去 <a href="#s13">运行环境</a> 点「重启引擎」。
+  </div>
+</section>
+
+<!-- ══════════ 2 ══════════ -->
+<section id="s2" class="anchor">
+  <h2 class="sec"><span class="num">2</span>界面总览</h2>
+
+  <pre><span class="c">┌──────────────────────────────────────────────┐</span>
+<span class="c">│</span> ☰  ✦ WorkBuddy   [对话|轨迹]        ↻  <span class="c">← 顶栏</span>
+<span class="c">├──────────────────────────────────────────────┤</span>
+<span class="c">│</span> ⟳ 第 2 步 · 正在执行工具            [停止]  <span class="c">← 运行岛（只在干活时出现）</span>
+<span class="c">├──────────────────────────────────────────────┤</span>
+<span class="c">│</span>                                          <span class="c">← 消息区</span>
+<span class="c">│</span>   你：帮我看下这个文档                    <span class="c">（右对齐气泡）</span>
+<span class="c">│</span>   AI：▸已思考 · 240 字                     <span class="c">（左对齐卡片）</span>
+<span class="c">│</span>      ▸已完成 · 3 次工具调用                <span class="c">（可展开）</span>
+<span class="c">│</span>      正文内容……                          <span class="c">（富文本）</span>
+<span class="c">│</span>      12 秒 · 3 步 · 0.42 积分 · 上下文 12%  <span class="c">（脚注）</span>
+<span class="c">├──────────────────────────────────────────────┤</span>
+<span class="c">│</span> 📎 [发消息，或 / 调用命令            ]  ↑  <span class="c">← 输入区</span>
+<span class="c">│</span>    ✨ 模型名 x0.29  [每次询问]   本次 1.2 积分 <span class="c">← 状态条</span>
+<span class="c">└──────────────────────────────────────────────┘</pre>
+
+  <h3>顶栏</h3>
+  <ul>
+    <li><strong>☰</strong> —— 打开侧边栏，13 个功能都在里面</li>
+    <li><strong>对话 / 轨迹</strong> —— 切换两种视图，详见 <a href="#s6">第 6 节</a></li>
+    <li><strong>↻</strong> —— 重新连接引擎（长按提示「重连引擎」）</li>
+  </ul>
+
+  <h3>运行岛</h3>
+  <p>AI 干活时顶栏下方浮出一条胶囊，三种状态文字：</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>显示</th><th>含义</th></tr></thead>
+      <tbody>
+        <tr><td>思考中…</td><td>正在想，还没开始输出</td></tr>
+        <tr><td>正在输出…</td><td>已经在出字了</td></tr>
+        <tr><td>第 N 步 · 正在执行工具</td><td>正在跑第 N 个工具</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>右边的<strong>「停止」</strong>可以随时中断这一轮，中断后气泡显示「_已停止_」。</p>
+
+  <h3>输入区</h3>
+  <ul>
+    <li><strong>📎 回形针</strong> —— 选文件加附件，加完显示在输入框上方，可单个删除</li>
+    <li><strong>输入框</strong> —— 占位提示「发消息，或 / 调用命令」，最多 5 行</li>
+    <li><strong>右侧圆按钮</strong> —— 空闲时是 ↑ 发送，运行中是 ■ 停止</li>
+    <li><strong>状态条</strong> —— 左边是模型胶囊（点它换模型），中间是权限模式徽章（点它调权限），右边是本轮消耗的积分</li>
+  </ul>
+
+  <div class="box info">
+    <span class="t">附件怎么传给 AI</span>
+    图片会以 base64 内联进对话，其他文件作为引用挂上。这是唯一能加文件的方式——<strong>手动打 <code>@</code> 没有特殊效果</strong>。
+  </div>
+</section>
+
+<!-- ══════════ 3 ══════════ -->
+<section id="s3" class="anchor">
+  <h2 class="sec"><span class="num">3</span>登录账号</h2>
+
+  <p>引擎启动时若发现需要授权，主界面会整块换成登录页：</p>
+
+  <pre>            ✦
+    登录 WorkBuddy 账号
+
+登录页在本应用内打开。引擎要在前台持续轮询授权结果，
+交给系统浏览器会被后台限网掐断——这是之前登不上的原因。
+
+ [微信登录]        国内账号选这个
+ [Google / GitHub] 海外账号
+ [公司统一认证]    企业域名
+ [iOA]             仅腾讯内部
+
+ [  在本应用内登录  ]
+ [  用系统浏览器打开（不推荐）  ]</pre>
+
+  <div class="box warn">
+    <span class="t">一定要用「在本应用内登录」</span>
+    用系统浏览器会被后台限网掐断授权结果轮询，表现为「点了登录但一直登不上」。下方还有「诊断」小框，会显示本次站点、登录页域名、引擎支持的站点和引擎报错，卡住时先看它。
+  </div>
+
+  <p>登录页下方有<strong>「我已登录，重新连接」</strong>按钮——如果登录在别处完成了，用它触发一次重连。</p>
+</section>
+
+<!-- ══════════ 4 ══════════ -->
+<section id="s4" class="anchor">
+  <h2 class="sec"><span class="num">4</span>对话：怎么用</h2>
+
+  <h3>发消息</h3>
+  <p>输入框打字，<strong>回车换行</strong>，点右侧 <strong>↑</strong> 发送。消息立刻以右对齐气泡出现。</p>
+
+  <h3>AI 回复里有什么</h3>
+  <p>机器人回复是一张卡片，自上而下：</p>
+  <ol>
+    <li><strong>「已思考 · N 字」</strong> —— 展开可看 AI 的思考过程</li>
+    <li><strong>「已完成 · N 次工具调用」</strong> —— 展开列出调用了哪些工具；若有失败会显示「N 次工具调用 · M 个失败」</li>
+    <li><strong>正文</strong> —— 富文本渲染：标题、列表、代码块、表格都能正常排版</li>
+    <li><strong>脚注</strong> —— <code>X 秒 · N 步 · M 积分 · 上下文 P%</code></li>
+  </ol>
+  <p>正文超过 400 字会自动折叠成「回答 · N 字」，点一下展开。</p>
+
+  <div class="box info">
+    <span class="t">上下文百分比</span>
+    脚注里的「上下文 P%」是这轮对话占用了多少上下文额度。接近 100% 时对话会变慢变笨，这时用侧边栏的 <a href="#s7">「压缩上下文」</a> 清一清。
+  </div>
+
+  <h3>斜杠命令</h3>
+  <p>输入框直接打 <code>/</code> 加命令名，和普通消息一样发送。命令由引擎解释，可能有内置命令（如 <code>/compact</code>）和你装的技能命令。</p>
+  <p>不想记命令名，就用侧边栏的 <strong>「可用命令」</strong>，点一下直接发给引擎。</p>
+
+  <h3>AI 反问你</h3>
+  <p>AI 用提问工具向你确认时，会弹出<strong>「需要你回答」</strong>对话框，逐题给选项。选完点<strong>「提交」</strong>，不想答就点<strong>「跳过」</strong>。</p>
+
+  <h3>要授权才能做的事</h3>
+  <p>AI 想执行某些操作时会弹<strong>「需要授权」</strong>面板，说明是哪个工具、为什么需要。选项有「允许一次」「完全允许」「拒绝」「拒绝并退出计划」。</p>
+
+  <div class="box ok">
+    <span class="t">MCP 工具不会弹窗</span>
+    飞书这类连接器工具是自动放行的，所以界面看不到授权框。这也是为什么 <a href="#s12">连接器</a> 里的工具调用要格外留意——重要操作建议先在测试群验证。
+  </div>
+
+  <h3>加附件</h3>
+  <p>点回形针选文件。加完后在输入框上方显示文件名，点 ✕ 可单个删掉。</p>
+
+  <h3>新建 / 切换 / 删除会话</h3>
+  <ul>
+    <li><strong>新建</strong> —— 侧边栏「新建对话」，或把当前会话删掉（会自动开一个新的）</li>
+    <li><strong>切换</strong> —— 侧边栏「会话」→ 点某一条</li>
+    <li><strong>删除</strong> —— 会话列表右侧的垃圾桶图标，会二次确认</li>
+  </ul>
+  <p>切回旧会话会完整还原当时的对话、思考和工具调用过程。</p>
+</section>
+
+<!-- ══════════ 5 ══════════ -->
+<section id="s5" class="anchor">
+  <h2 class="sec"><span class="num">5</span>模型与权限模式</h2>
+
+  <h3>换模型</h3>
+  <p>点输入区状态条左侧的模型胶囊（✨ 模型名 + 单价），弹出「选择模型」面板，每个模型标注了能力标签（图片、思考、100k 等）。上次选的会被记住。</p>
+
+  <h3>权限模式</h3>
+  <p>点模型胶囊右边的权限徽章，打开<strong>「模型与参数」</strong>面板。这里有四组设置：</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>分组</th><th>选项</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>agent 操作权限</strong></td>
+          <td>每次询问 / 自动接受改文件 / 只读规划 / 智能判断 / 不再询问 / 全部放行 / 完全控制 / 交给上级会话</td>
+          <td>决定 AI 动手前要不要问你</td>
+        </tr>
+        <tr>
+          <td><strong>思考深度</strong></td>
+          <td>最少 / 低 / 中 / 高 / 很高 / 最大 / 模型默认 / 关闭</td>
+          <td>越深越聪明也越慢越贵</td>
+        </tr>
+        <tr>
+          <td><strong>运行环境</strong></td>
+          <td>沙箱环境 / 本机环境</td>
+          <td>本机环境＝直接在手机上执行</td>
+        </tr>
+        <tr>
+          <td><strong>并行任务</strong></td>
+          <td>启用 / 关闭</td>
+          <td>允许同时跑多个任务</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="box warn">
+    <span class="t">「全部放行」「完全控制」「不再询问」要慎用</span>
+    这三档不会问你，AI 会直接改文件、跑命令、装东西。日常用「每次询问」或「自动接受改文件」就够。
+  </div>
+</section>
+
+<!-- ══════════ 6 ══════════ -->
+<section id="s6" class="anchor">
+  <h2 class="sec"><span class="num">6</span>对话视图 vs 轨迹视图</h2>
+
+  <p>顶栏的「对话 / 轨迹」切换的是同一段执行过程的两种看法。</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th></th><th>对话视图</th><th>轨迹视图</th></tr></thead>
+      <tbody>
+        <tr><td><strong>适合</strong></td><td>日常聊天、看结论</td><td>排查问题、复盘每一步</td></tr>
+        <tr><td><strong>形态</strong></td><td>聊天气泡 + 可折叠卡片</td><td>摊平的时间线，全部展开</td></tr>
+        <tr><td><strong>看到什么</strong></td><td>思考和工具调用折叠起来</td><td>每一轮都摊开：提问、思考 N 字、第 N 步工具名、回复 N 字</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>轨迹视图里工具名的颜色有含义：<strong style="color:var(--ok)">绿色＝成功</strong>、<strong style="color:var(--err)">红色＝失败</strong>、<strong style="color:var(--warn)">黄色＝未完成</strong>。空状态显示「还没有步骤」。</p>
+</section>
+
+<!-- ══════════ 7 ══════════ -->
+<section id="s7" class="anchor">
+  <h2 class="sec"><span class="num">7</span>侧边栏菜单逐项详解</h2>
+
+  <p>点左上角 ☰ 打开。菜单从上到下：</p>
+
+  <ul class="menu">
+    <li><span class="mk">会话</span><span class="md">列出本机历史会话，可切换、删除。删除当前会话会自动开一个干净的</span></li>
+    <li><span class="mk">技能</span><span class="md">管理本机技能与插件市场</span></li>
+    <li><span class="mk">记忆</span><span class="md">智能记忆中心：管理记忆、确认候选、导入旧文件</span></li>
+    <li><span class="mk">无线调试</span><span class="md">用无线 ADB 连电脑或别的设备</span></li>
+    <li><span class="mk">连接器</span><span class="md">接入飞书，让 AI 直接读写飞书</span></li>
+    <li><span class="mk">虚拟屏</span><span class="md">在手机上开一块虚拟屏幕并在里面操作应用</span></li>
+    <li><span class="mk">可用命令</span><span class="md">列出引擎支持的全部命令与技能，点一下直接执行</span></li>
+    <li><span class="mk">压缩上下文</span><span class="md">一键清理对话占用的上下文额度</span></li>
+    <li><span class="mk">用量统计</span><span class="md">积分消耗统计（面板标题为「积分用量」）</span></li>
+    <li><span class="mk">外观</span><span class="md">主题色与明暗模式</span></li>
+    <li><span class="mk">运行环境</span><span class="md">特权通道、引擎状态、Shizuku、系统权限</span></li>
+    <li><span class="mk">新建对话</span><span class="md">开一个空白对话</span></li>
+    <li><span class="mk">重连引擎</span><span class="md">重新连接引擎进程</span></li>
+  </ul>
+
+  <h3>压缩上下文</h3>
+  <p>点一下就给引擎发 <code>/compact</code>，没有二次确认。上下文快满时用它。</p>
+
+  <h3>用量统计</h3>
+  <p>三个数字卡：<strong>今日 / 近 7 天 / 总计</strong>，下面「按模型」列出每个模型消耗了多少轮多少积分，「最近」列出最近 20 条流水。</p>
+  <div class="box warn">
+    <span class="t">这是本机自己累计的</span>
+    数据只存在本机，<strong>清数据或换手机会归零</strong>，它不是官方账单。
+  </div>
+
+  <h3>外观</h3>
+  <p>两类设置：</p>
+  <ul>
+    <li><strong>主题色</strong> —— 6 个色块：雾蓝（默认）、黛青、暮紫、松石、琥珀、石墨，点一下立刻生效</li>
+    <li><strong>明暗</strong> —— 跟随系统 / 浅色 / 深色</li>
+  </ul>
+</section>
+
+<!-- ══════════ 8 ══════════ -->
+<section id="s8" class="anchor">
+  <h2 class="sec"><span class="num">8</span>技能与插件市场</h2>
+
+  <p>「技能」面板有两个页签：<strong>本机技能</strong> 和 <strong>市场</strong>。</p>
+
+  <h3>本机技能</h3>
+  <p>每一项是一个开关，左边是名称和描述。拉动开关即启用/停用，立刻生效。</p>
+
+  <h3>市场</h3>
+  <p>分<strong>官方</strong>和<strong>团队</strong>两个市场。上方搜索框可以按名字或描述搜。每条有状态标签（已启用 / 已装未启用）、版本号和来源，按钮三选一：</p>
+  <ul>
+    <li><strong>安装</strong> —— 装完自动重启引擎，AI 就多一项能力</li>
+    <li><strong>启用</strong> —— 装过但没开，开一下</li>
+    <li><strong>卸载</strong> —— 移除</li>
+  </ul>
+
+  <div class="box info">
+    <span class="t">装完要重启 App</span>
+    装卸技能会重启引擎进程，面板关闭后 App 会自动重连一次。如果 40 秒内引擎没回来，会提示「引擎没回来，稍后重启 App」。
+  </div>
+</section>
+
+<!-- ══════════ 9 ══════════ -->
+<section id="s9" class="anchor">
+  <h2 class="sec"><span class="num">9</span>智能记忆</h2>
+
+  <p class="lead">智能记忆把「AI 的长期笔记」放进手机本机：需要时从本机记忆库里挑出和当前问题相关的几条，随这条消息一起发给模型；聊完还能从你的话里挑出值得长期保留的信息，先放进「待确认」，你点了确认才会生效。</p>
+
+  <div class="box info">
+    <span class="t">升级后默认不开启</span>
+    2.0.0-alpha75 覆盖安装后，默认仍按引擎原来的方式工作。要用本机智能记忆，到 <strong>☰ → 记忆</strong> 顶部打开<strong>「智能记忆（本机）」</strong>，确认重启引擎后生效。
+  </div>
+
+  <h3>开启与首次设置</h3>
+  <ul>
+    <li><strong>打开总开关</strong> —— ☰ → 记忆 →「智能记忆（本机）」拨到开 → 弹窗点「立即重启」。关闭时同理，重启后恢复引擎原生记忆。</li>
+    <li><strong>选择项目（可选）</strong> —— 在记忆中心点「选择/新建」，或在输入框上方的记忆预览条点「切换项目」。不选时只查本账号的通用记忆；选了项目后，项目记忆才会参与引用。</li>
+    <li><strong>每个会话只属于一个范围</strong> —— 会话一旦选定项目，或已经引用过任意一条记忆，就不能再就地换项目（会提示「此会话已有项目或引用记录，请新建会话后选择项目」）。要换项目请开<strong>新对话</strong>，先选好项目再聊。这样同一个上下文里不会混进两个项目的记忆。</li>
+    <li><strong>账号隔离</strong> —— 记忆按登录账号分开存放，本机只保存账号的哈希标识；没识别到账号时不读、不学、不引用。</li>
+  </ul>
+
+  <h3>在对话里怎么用</h3>
+  <ul>
+    <li><strong>引用预览条</strong> —— 打字后输入框上方出现「将引用 N 条 · 预计 X token」。点开可以看每条记忆的内容、预计 token、命中原因；可以移除单条、切换项目，或点「本次不追加、不学习」。</li>
+    <li><strong>没有命中时</strong> —— 预览条会显示「未引用记忆 · 点此跳过学习」；也可以什么都不做，直接发送，不会追加也不会学习。</li>
+    <li><strong>发送后的引用记录</strong> —— 你发出的气泡下方显示「引用记忆 N 条 · 预计 X token」，点一下可查看本轮实际发送了哪些记忆。</li>
+    <li><strong>斜杠命令</strong> —— 以 <code>/</code> 开头的命令不引用记忆，也不触发学习。</li>
+    <li><strong>临时不用</strong> —— 预览条里点「本次不追加、不学习」，本轮就不追加记忆、也不学习；发送前想恢复，点输入框上方的「本轮不追加、不学习 · 点此恢复」。</li>
+    <li><strong>说「不要记住」/「本轮无痕」</strong> —— 本轮不追加记忆、也不产生候选。</li>
+  </ul>
+
+  <div class="box warn">
+    <span class="t">引用过的内容会留在会话历史里</span>
+    选中的记忆会作为这条用户消息的一部分发给模型，并保存在会话历史中，在上下文压缩前一直有效。同一个上下文代次里，同一版本的同一条记忆只追加一次；每轮最多 5 条，两次压缩之间累计新增不超过约 1000 个估算 token（含包装文字）。关闭开关、停用或删除记忆，都<strong>不能撤回已经发出的内容</strong>；要严格隔离请开新对话。
+  </div>
+
+  <h3>记忆从哪来</h3>
+  <ul>
+    <li><strong>手动新建</strong> —— 记忆中心点「新建记忆」：摘要、正文、类型（核心 / 偏好 / 项目 / 经验 / 短期）、范围（本账号 / 项目）、事实键（同一事实键只能有一条生效）、置顶、有效期。</li>
+    <li><strong>长按消息「记住」</strong> —— 长按你自己发出的一条消息，会弹出「记住一条」，原文预填进去，改好类型和范围后保存。</li>
+    <li><strong>自动学习（先候选）</strong> —— 见下面「待确认」。</li>
+    <li><strong>导入旧版 Markdown</strong> —— 见下面「导入旧文件」。</li>
+  </ul>
+
+  <h3>待确认（自动学习）</h3>
+  <p>自动学习只在本机跑规则、<strong>不调用模型、不消耗积分</strong>，产出的结果一律先进入「待确认」，不会直接参与引用。</p>
+  <ul>
+    <li><strong>什么时候会生成候选</strong> —— 说「记住…」「以后 / 下次 / 一律…」这类明确要求或长期偏好；纠正上一轮（「不对，应该用…」）；在已绑定项目的会话里做项目决定；同一偏好重复出现；上一轮工具调用成功后你说「好了 / 成功了 / 可以了」等确认。</li>
+    <li><strong>怎么处理候选</strong> —— 记忆中心 →「待确认 N」页签：每张卡显示类型、范围、生成原因和出现次数；可点「确认保存」「编辑」或「忽略」。忽略过的候选不再提出；确认（或编辑保存）后才变成正式记忆。</li>
+    <li><strong>敏感信息不入库</strong> —— 密码、验证码、令牌 / Cookie / API Key、银行卡号、身份证号等会被拦下；经验步骤里的绝对点击坐标会被替换成「按语义定位」，避免界面变化后照旧坐标点错。</li>
+    <li><strong>自动学习只用你发的话</strong> —— 只读本轮用户输入、最近几条用户消息和 App 自己记录的工具名摘要（仅存运行内存，切会话清空）；不读网页、文件或工具输出正文，也不会把历史整段发给模型。</li>
+  </ul>
+
+  <h3>经验记忆（可执行的步骤）</h3>
+  <p>类型选「经验」时，会多出几项字段：<strong>目标、前置条件、语义步骤、成功判据、应用包名与版本</strong>。这类记忆被引用时，会把步骤和「执行前先看当前界面重新识别、不沿用旧坐标、界面与步骤不符时以当前界面为准、找不到就停、敏感操作仍按当次授权」的约定一起交给模型。</p>
+  <ul>
+    <li><strong>填入经验，确认后发送</strong> —— 在经验条目的菜单里点它，只会把执行指令填进<strong>空白草稿</strong>，由你核对后点发送；如果已有草稿或附件，会提示先处理草稿，不会覆盖。发送时会校验本轮确实引用了这条经验，引用不到（已用过、已停用、过期或超预算）就不发并提示。</li>
+    <li><strong>验证成功 / 验证失败</strong> —— 菜单里可以手动记录；Agent 按经验步骤做完后也会通过本机接口自动回报（只允许回报本轮引用过的那条经验，每条一次）。连续失败 3 次会自动停用并提示复核步骤；复核后验证成功会恢复启用。</li>
+    <li><strong>同一上下文中用过</strong> —— 同一版本的经验在同一上下文代次里不会重复追加；要再用一次请先压缩上下文或开新对话。</li>
+  </ul>
+
+  <h3>记忆中心（☰ → 记忆）</h3>
+  <ul>
+    <li><strong>顶部</strong> —— 「智能记忆（本机）」总开关；当前项目（「选择/新建」）。</li>
+    <li><strong>搜索</strong> —— 按关键词、标签或事实键过滤。</li>
+    <li><strong>范围筛选</strong> —— 全部 / 待确认 / 本账号 / 当前项目 / 回收站。</li>
+    <li><strong>类型筛选</strong> —— 所有类型 / 核心 / 偏好 / 项目 / 经验 / 短期。</li>
+    <li><strong>操作</strong> —— 新建记忆、导入旧文件、导出（JSON，含正常和已停用条目，不含待确认、已忽略和回收站）。</li>
+    <li><strong>条目菜单</strong> —— 编辑、固定 / 取消固定、启用 / 停用、移到回收站；回收站里可恢复或彻底删除。回收站里的记忆不参与引用，可以恢复；彻底删除不可恢复。</li>
+  </ul>
+
+  <h3>导入旧文件（旧版 Markdown 记忆）</h3>
+  <ul>
+    <li>升级后首次进入记忆中心，会提示「发现旧版记忆文件」，点「去看看」；也可以随时点「导入旧文件」。</li>
+    <li>先<strong>只读扫描</strong>，原文件保留不动；列表按来源（本账号 / 各项目）显示，挑要导入的条目，再选导入到本账号还是当前项目。</li>
+    <li>按「来源路径 + 内容摘要」去重；读取期间文件被改动、超过大小限制、含敏感信息或读取失败的条目会被跳过。</li>
+    <li>记忆中心底部保留「旧版 Markdown 记忆（原文件入口）」，可以新建、编辑、删除旧格式的 <code>.md</code> 记忆文件。</li>
+  </ul>
+
+  <h3>关闭与回退</h3>
+  <ul>
+    <li><strong>只跳过本轮</strong> —— 预览条里点「本次不追加、不学习」。</li>
+    <li><strong>关闭本机智能记忆</strong> —— ☰ → 记忆 顶部关掉「智能记忆（本机）」，确认「立即重启」；重启后引擎原生记忆恢复工作。已经进入会话历史的引用不会撤回，已有会话、摘要仍可能含原内容。</li>
+    <li><strong>完全回退</strong> —— 关闭开关并重启，或装回旧版安装包。</li>
+  </ul>
+
+  <h3>额度与边界</h3>
+  <ul>
+    <li>每轮最多 5 条；类型配额（估算 token）为 核心 200 / 偏好 150 / 项目 300 / 经验 350；同一上下文代次累计上限 1000（含包装文字）。</li>
+    <li>token 是本地估算，不是官方积分账单；注入的内容会占上下文，也可能影响后续推理。本机检索和候选学习本身不调用聊天模型。</li>
+    <li>敏感信息识别依赖本地规则，不能保证识别所有凭证；不要把密码、令牌写进记忆。</li>
+    <li>本机智能记忆作用于 Flutter 聊天入口；关闭后引擎原生记忆仍可能工作，其他入口（Web 控制台、MCP、<code>/v1</code> 接口）未接入同样的选择逻辑。</li>
+  </ul>
+</section>
+
+<!-- ══════════ 10 ══════════ -->
+<section id="s10" class="anchor">
+  <h2 class="sec"><span class="num">10</span>无线调试</h2>
+
+  <p>用无线 ADB 连设备，连上后能给 WB 提供一条特权通道（见 <a href="#s13">运行环境</a>）。</p>
+
+  <h3>标准流程</h3>
+  <div class="step">
+    <div class="n">1</div>
+    <div class="body"><h4>打开开发者选项</h4><p>点面板上的「打开开发者选项」跳到系统设置。</p></div>
+  </div>
+  <div class="step">
+    <div class="n">2</div>
+    <div class="body"><h4>打开无线调试</h4><p>在开发者选项里找到「无线调试」并打开。</p></div>
+  </div>
+  <div class="step">
+    <div class="n">3</div>
+    <div class="body"><h4>点「使用配对码配对设备」</h4><p>弹窗里有一串 6 位码和 IP:端口。<strong>别关这个弹窗</strong>——配对端口只在它开着的时候广播。</p></div>
+  </div>
+  <div class="step">
+    <div class="n">4</div>
+    <div class="body"><h4>回面板点「重新发现」</h4><p>自动回填「配对端口」和「连接端口」。</p></div>
+  </div>
+  <div class="step">
+    <div class="n">5</div>
+    <div class="body"><h4>填码并连接</h4><p>6 位码填进「六位配对码」，点「配对并连接」。</p></div>
+  </div>
+  <div class="step">
+    <div class="n">6</div>
+    <div class="body"><h4>验证</h4><p>点「测一条 id」，能执行说明通道正常。</p></div>
+  </div>
+
+  <div class="box info">
+    <span class="t">不想来回切 App？</span>
+    点「在通知栏输入配对码」，输入框会挂到通知栏。下拉通知栏，在「无线调试 · 输入配对码」里敲 6 位码发送，配对、发现端口、连接全自动。
+  </div>
+
+  <h3>端口对不上时</h3>
+  <ul>
+    <li><strong>配对端口</strong> = 配对弹窗里的「IP 地址和端口」</li>
+    <li><strong>连接端口</strong> = 无线调试主页上的「IP 地址和端口」</li>
+    <li>只填冒号后的数字（如 <code>10.83.255.215:38189</code> 填 <code>38189</code>）</li>
+  </ul>
+  <p>已经配对过的设备，直接填连接端口点<strong>「仅连接」</strong>即可。</p>
+
+  <div class="box info">
+    <span class="t">连上就是特权通道</span>
+    无线 ADB 连上后 WB 就拿到了 <code>uid 2000</code> 的 shell 权限，「运行环境」里的<strong>特权通道</strong>会变成「无线ADB（shell）」。掉线了会自动重连，App 重启也不用重新配对。
+  </div>
+
+  <div class="box warn">
+    <span class="t">部分机型不支持</span>
+    无线 ADB 是系统级功能，个别 ROM（尤其国内定制系统）会限制。面板里「自动发现」显示「未启动」或「最近错误」有内容，说明这条路走不通，改用 root 或 Shizuku。
+  </div>
+</section>
+
+<!-- ══════════ 11 ══════════ -->
+<section id="s11" class="anchor">
+  <h2 class="sec"><span class="num">11</span>虚拟屏</h2>
+
+  <p>在手机上开一块虚拟屏幕，在里面装 App、点按钮、输入文字——相当于给自己一个沙箱测试环境。</p>
+
+  <div class="box warn">
+    <span class="t">前置条件：必须有特权通道</span>
+    <strong>root</strong>、<strong>Shizuku（root 模式）</strong>、或<strong>已连上的无线 ADB</strong>，三者任选其一。当前通道在「运行环境」里看。没有的话面板会直接提示。
+  </div>
+
+  <h3>操作</h3>
+  <ul>
+    <li><strong>启动 / 停止</strong> —— 开关虚拟屏</li>
+    <li><strong>刷新截图</strong> —— 更新画面</li>
+    <li><strong>返回 / 主页 / 任务</strong> —— 三个导航键</li>
+    <li><strong>启动应用</strong> —— 填包名或 <code>包名/类名</code>（示例 <code>com.android.settings/.Settings</code>）</li>
+    <li><strong>输入</strong> —— 文字送到虚拟屏当前焦点</li>
+  </ul>
+
+  <p>面板底部是实时截图，<strong>点画面任意位置 = 在虚拟屏上点一下</strong>，点完会显示「点了 (x, y)」。</p>
+</section>
+
+<!-- ══════════ 12 ══════════ -->
+<section id="s12" class="anchor">
+  <h2 class="sec"><span class="num">12</span>飞书连接器</h2>
+
+  <p>把飞书的 9 项能力打包成 AI 的工具。你说人话，AI 自己调工具完成——发消息、读文档、搜知识库、读写多维表格。</p>
+
+  <h3>怎么配</h3>
+  <div class="step">
+    <div class="n">1</div>
+    <div class="body">
+      <h4>在飞书开放平台建一个企业自建应用</h4>
+      <p>打开 <a href="https://open.feishu.cn/app" target="_blank" rel="noopener">open.feishu.cn/app</a> → 创建企业自建应用。</p>
+    </div>
+  </div>
+  <div class="step">
+    <div class="n">2</div>
+    <div class="body">
+      <h4>复制 App ID 与 App Secret</h4>
+      <p>「凭证与基础信息」页。App ID 以 <code>cli_</code> 开头，别和 Secret 填反。</p>
+    </div>
+  </div>
+  <div class="step">
+    <div class="n">3</div>
+    <div class="body">
+      <h4>把重定向地址加进白名单</h4>
+      <p>「安全设置 → 重定向 URL」加一条：</p>
+      <pre>http://127.0.0.1:3846/</pre>
+      <p>协议、端口、末尾斜杠<strong>一字都不能差</strong>。面板上「重定向地址」右侧有复制按钮。</p>
+    </div>
+  </div>
+  <div class="step">
+    <div class="n">4</div>
+    <div class="body">
+      <h4>开通权限并发布版本</h4>
+      <p>「权限管理」里开这些，再<strong>创建版本 → 发布</strong>，不发布不生效：</p>
+      <div class="tw">
+        <table>
+          <thead><tr><th>权限标识</th><th>用它做什么</th></tr></thead>
+          <tbody>
+            <tr><td><code>im:message</code></td><td>发消息给群或个人</td></tr>
+            <tr><td><code>im:chat:readonly</code></td><td>列出机器人所在的群</td></tr>
+            <tr><td><code>contact:user.base:readonly</code></td><td>按邮箱找到人的 open_id</td></tr>
+            <tr><td><code>docx:document</code></td><td>读取 + 新建 + 写入云文档</td></tr>
+            <tr><td><code>wiki:wiki</code></td><td>搜索知识库（读写版含读）</td></tr>
+            <tr><td><code>bitable:app</code></td><td>多维表格全部：读表/记录 + 建表/字段 + 改/删记录</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>面板里的「授权 scope」<strong>留空就用默认那组</strong>；想自定义就把已开通权限的标识抄下来、空格分隔填进去。</p>
+    </div>
+  </div>
+  <div class="step">
+    <div class="n">5</div>
+    <div class="body">
+      <h4>在 App 里填上并授权</h4>
+      <p>侧边栏「连接器」→ 展开「飞书自建应用」→ 填 App ID 和 App Secret → 点<strong>「用飞书账号授权」</strong>（在「本人授权」块里，会自动先保存凭证）。</p>
+    </div>
+  </div>
+  <div class="step">
+    <div class="n">6</div>
+    <div class="body">
+      <h4>就这样，工具下一条消息就能用</h4>
+      <p>改完凭证<strong>不用重启 App、不用新建对话</strong>，下一条消息直接生效。只有<strong>第一次</strong>接入时引擎还不认识这个连接器，App 会自动重启一次引擎（不用你操作）。</p>
+    </div>
+  </div>
+
+  <h3>两种身份</h3>
+  <div class="tw">
+    <table>
+      <thead><tr><th></th><th>机器人身份</th><th>本人身份</th></tr></thead>
+      <tbody>
+        <tr><td>怎么来</td><td>用 App ID + Secret 换 token，不用授权</td><td>OAuth 授权拿 user token</td></tr>
+        <tr><td>能访问</td><td>只限机器人被拉进的群</td><td>你个人能看的文档、知识库、表格</td></tr>
+        <tr><td>发消息</td><td>以机器人名义</td><td>以你本人名义</td></tr>
+        <tr><td>面板显示</td><td>机器人（应用身份）</td><td>你本人（你的名字）</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>「退出授权」随时可以退回机器人身份，两者随时切换。</p>
+
+  <h3>16 个工具</h3>
+  <div class="tools">
+    <div class="tool"><div class="nm">feishu_status</div><div class="ds">检查连接是否正常，返回身份和机器人所在群数量。配置完先调这个。</div></div>
+    <div class="tool"><div class="nm">feishu_list_chats</div><div class="ds">列出机器人所在的群（chat_id、群名、人数）。</div></div>
+    <div class="tool"><div class="nm">feishu_send_message</div><div class="ds">向群或个人发文本消息。</div></div>
+    <div class="tool"><div class="nm">feishu_chat_members</div><div class="ds">列出某个群的成员（open_id、姓名）。</div></div>
+    <div class="tool"><div class="nm">feishu_read_doc</div><div class="ds">读取飞书云文档的纯文本正文。</div></div>
+    <div class="tool"><div class="nm">feishu_search_wiki</div><div class="ds">在飞书知识库里按关键词搜索文档。</div></div>
+    <div class="tool"><div class="nm">feishu_bitable_list_tables</div><div class="ds">列出一个多维表格里的数据表。</div></div>
+    <div class="tool"><div class="nm">feishu_bitable_list_records</div><div class="ds">查询某个数据表的记录，支持飞书筛选公式。</div></div>
+    <div class="tool"><div class="nm">feishu_bitable_create_record</div><div class="ds">在多维表格里新增一条记录。</div></div>
+    <div class="tool"><div class="nm">feishu_doc_create</div><div class="ds"><strong>新建</strong>飞书云文档，返回文档 ID 和链接。</div></div>
+    <div class="tool"><div class="nm">feishu_doc_write</div><div class="ds">往云文档<strong>写入正文</strong>（每行一个段落，自动分批）。</div></div>
+    <div class="tool"><div class="nm">feishu_bitable_create_app</div><div class="ds"><strong>新建</strong>多维表格（Base）。</div></div>
+    <div class="tool"><div class="nm">feishu_bitable_create_table</div><div class="ds">在多维表格里<strong>新建数据表</strong>，可一次带上字段定义。</div></div>
+    <div class="tool"><div class="nm">feishu_bitable_create_field</div><div class="ds">给数据表<strong>新增一列</strong>（文本/数字/单选/多选/日期/复选）。</div></div>
+    <div class="tool"><div class="nm">feishu_bitable_update_record</div><div class="ds"><strong>修改</strong>某条记录的字段值。</div></div>
+    <div class="tool"><div class="nm">feishu_bitable_delete_record</div><div class="ds"><strong>删除</strong>某条记录（不可恢复，AI 会先核对 record_id）。</div></div>
+  </div>
+  <p>写能力需要开放平台已开通 <code>docx:document</code> / <code>bitable:app</code> 并发布版本；旧版本授权过的需要重新点一次「用飞书账号授权」拿新 scope 的 token，否则写工具会报权限不足。</p>
+
+  <h3>怎么跟 AI 说</h3>
+  <div class="tw">
+    <table>
+      <thead><tr><th>你可以说</th><th>AI 会做什么</th></tr></thead>
+      <tbody>
+        <tr><td>飞书连接正常吗？</td><td>查状态</td></tr>
+        <tr><td>把这条消息发到 XX 群</td><td>先拿 chat_id，再发消息</td></tr>
+        <tr><td>读一下这个飞书文档：&lt;链接&gt;</td><td>取正文并整理</td></tr>
+        <tr><td>在知识库里搜「报销流程」</td><td>搜知识库</td></tr>
+        <tr><td>看看这个多维表格里有什么表</td><td>列出数据表</td></tr>
+        <tr><td>往表里加一条：张三，状态进行中</td><td>写入记录</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="box ok">
+    <span class="t">安全</span>
+    凭证只存在手机 App 私有目录，不上传；OAuth 授权码也不经过任何第三方服务器——回调地址是 <code>127.0.0.1</code>，直接由手机上的 App 接收。
+  </div>
+</section>
+
+<!-- ══════════ 13 ══════════ -->
+<section id="s13" class="anchor">
+  <h2 class="sec"><span class="num">13</span>运行环境与权限</h2>
+
+  <p>「运行环境」面板是排障和提权的总控台。</p>
+
+  <h3>状态一览</h3>
+  <div class="tw">
+    <table>
+      <thead><tr><th>项</th><th>取值</th><th>含义</th></tr></thead>
+      <tbody>
+        <tr><td>特权通道</td><td>应用自身 / 无线ADB（shell）/ Shizuku（shell）/ Shizuku（root）/ Root</td><td>当前用什么身份执行命令</td></tr>
+        <tr><td>引擎</td><td>运行中 / 未运行</td><td>AI 大脑是否健康</td></tr>
+        <tr><td>无线 ADB</td><td>已连接 / 未连接</td><td>无线调试状态</td></tr>
+        <tr><td>本地服务</td><td><code>127.0.0.1:&lt;端口&gt;</code></td><td>本机服务端口</td></tr>
+        <tr><td>会话</td><td>会话 ID / 未建</td><td>ACP 会话号</td></tr>
+        <tr><td>HOME</td><td>路径</td><td>引擎工作目录</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>启动方式</h3>
+  <p>五个胶囊按钮：<strong>自动 / root / Shizuku / 无线ADB / 应用自身</strong>。切完要重启引擎才生效。</p>
+  <p>「自动」= 先看 Shizuku，再试 root，都没有就用应用自身。选 root 时会弹 Magisk 授权框，需要点「允许」。</p>
+
+  <h3>Shizuku</h3>
+  <p>四种状态：未安装 / 已授权（uid X）/ 已运行，未授权 / 未连上。每种状态都对应一段说明和对应按钮（授权、打开 Shizuku、重新检测）。</p>
+
+  <h3>AI 大脑接入</h3>
+  <p>面板里给出 <code>base_url</code> 和 <code>api_key</code>，可以单独复制或复制整段。填到别处（比如 twoyi 的「大脑 → 自定义 OpenAI」）就能复用本机的 WorkBuddy 账号和模型，接口是标准 OpenAI Chat Completions。</p>
+
+  <h3>系统权限</h3>
+  <ul>
+    <li><strong>访问网络</strong> —— 安装时自动授予</li>
+    <li><strong>外部存储</strong> —— 要能写 /sdcard 得开「所有文件访问」，点按钮跳系统设置</li>
+    <li><strong>通知</strong> —— 用于保活服务和通知栏配对码</li>
+  </ul>
+  <div class="box info">
+    <span class="t">Android 13 起普通存储权限不再弹窗</span>
+    真正决定能不能写 /sdcard 的是「所有文件访问」，只能在系统设置里开。跳过去开完，回来点<strong>「刷新权限」</strong>。
+  </div>
+</section>
+
+<!-- ══════════ 14 ══════════ -->
+<section id="s14" class="anchor">
+  <h2 class="sec"><span class="num">14</span>常见问题排查</h2>
+
+  <h3>连不上引擎</h3>
+  <p>主界面显示「连不上引擎」和一个「重试」按钮。</p>
+  <ul>
+    <li>先点<strong>重试</strong></li>
+    <li>还不行 → 侧边栏「运行环境」看「引擎」是不是「未运行」，有「引擎错误」就照着处理</li>
+    <li>再不行 → 点「重启引擎」</li>
+  </ul>
+  <p>常见文案「本地引擎还没就绪（8891 未响应）。稍等几秒点重试；若一直这样，去「运行环境」看引擎错误。」</p>
+
+  <h3>一直卡在「正在启动引擎…」</h3>
+  <p>引擎最长等 40 秒。超过就是没起来——去「运行环境」点「重启引擎」，再看引擎错误。</p>
+
+  <h3>AI 看不到新装的技能 / 工具</h3>
+  <ul>
+    <li>装技能或配置连接器后，<strong>完全退出 App 再打开</strong></li>
+    <li>然后<strong>新建一个对话</strong>——工具列表在建会话时就固定了，旧对话不会变</li>
+  </ul>
+
+  <h3>工具调用卡住不动</h3>
+  <p>连接器的 MCP 工具是自动放行的，理论上不会卡。仍卡的话把 App 杀干净重开。</p>
+
+  <h3>飞书报错码对照</h3>
+  <div class="tw">
+    <table>
+      <thead><tr><th>码</th><th>含义</th><th>怎么办</th></tr></thead>
+      <tbody>
+        <tr><td><code>20028</code></td><td>App ID 无效</td><td>没填，或填成了 Secret。去开放平台重新复制 <code>cli_</code> 开头那串</td></tr>
+        <tr><td><code>20029</code></td><td>重定向地址不在白名单</td><td>把 <code>http://127.0.0.1:3846/</code> 原样加进白名单</td></tr>
+        <tr><td><code>20002</code></td><td>App Secret 无效</td><td>ID 与 Secret 不配套，或复制带了空格</td></tr>
+        <tr><td><code>20024</code></td><td>授权码与 App ID 不匹配</td><td>重新授权，别复用旧链接</td></tr>
+        <tr><td><code>20003</code> / <code>20004</code></td><td>授权码无效 / 过期</td><td>重新授权（只能用一次、5 分钟有效）</td></tr>
+        <tr><td><code>20068</code></td><td>scope 里有没开通的权限</td><td>改 scope，或去开通权限并发布版本</td></tr>
+        <tr><td><code>20010</code></td><td>你没这个应用的使用权限</td><td>让管理员把你加进可用范围</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>飞书说「权限不足」</h3>
+  <p>说明这个接口要的权限没开通。回 <a href="#s12">第 12 节</a> 补权限并<strong>发布版本</strong>。用机器人身份的话，还要把机器人<strong>拉进群</strong>。</p>
+
+  <h3>授权页报错跳不过去</h3>
+  <p>连接器 →「本人授权」→ 点<strong>「手动粘贴授权码」</strong>，把浏览器地址栏里 <code>code=</code> 后面那串复制粘进去提交。</p>
+
+  <h3>上下文满了、对话变笨</h3>
+  <p>侧边栏点<strong>「压缩上下文」</strong>。或者直接开个新对话。</p>
+
+  <h3>切换项目时提示「请新建会话后选择项目」</h3>
+  <p>说明这个会话已经绑定过项目，或已经引用过记忆。注入过的内容没法从会话历史里撤回，为避免两个项目的记忆混在同一上下文里，范围一旦定下就锁定。开一个新对话、先选好项目再聊即可。</p>
+
+  <h3>智能记忆开了，但输入框上方没有「将引用」</h3>
+  <ul>
+    <li>没识别到账号（未登录）不会读记忆；</li>
+    <li>输入是斜杠命令、或这一轮点了「本次不追加、不学习」；</li>
+    <li>没有命中：相关度不到阈值时允许零命中，不会硬凑；</li>
+    <li>这些记忆在同一上下文代次里都引用过了，或已停用 / 过期 / 超出预算。</li>
+  </ul>
+</section>
+
+<!-- ══════════ 15 ══════════ -->
+<section id="s15" class="anchor">
+  <h2 class="sec"><span class="num">15</span>速查表</h2>
+
+  <h3>菜单在哪</h3>
+  <div class="tw">
+    <table>
+      <thead><tr><th>想做什么</th><th>路径</th></tr></thead>
+      <tbody>
+        <tr><td>换模型</td><td>输入框左侧 ✨ 模型胶囊</td></tr>
+        <tr><td>调权限 / 思考深度</td><td>输入框上的权限徽章</td></tr>
+        <tr><td>加文件</td><td>输入框左侧 📎</td></tr>
+        <tr><td>中断当前这轮</td><td>运行岛「停止」或输入框右侧 ■</td></tr>
+        <tr><td>看执行细节</td><td>顶栏「轨迹」</td></tr>
+        <tr><td>换会话 / 删会话</td><td>☰ → 会话</td></tr>
+        <tr><td>装技能</td><td>☰ → 技能 → 市场</td></tr>
+        <tr><td>配飞书</td><td>☰ → 连接器</td></tr>
+        <tr><td>提权 / 看引擎状态</td><td>☰ → 运行环境</td></tr>
+        <tr><td>清上下文</td><td>☰ → 压缩上下文</td></tr>
+        <tr><td>换主题色</td><td>☰ → 外观</td></tr>
+        <tr><td>管理记忆 / 确认候选</td><td>☰ → 记忆</td></tr>
+        <tr><td>本轮不用记忆</td><td>输入框上方预览条 →「本次不追加、不学习」</td></tr>
+        <tr><td>把一条消息记成记忆</td><td>长按自己发的消息 →「记住一条」</td></tr>
+        <tr><td>按经验记忆执行</td><td>☰ → 记忆 → 经验条目菜单 →「填入经验，确认后发送」</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>关键地址</h3>
+  <div class="tw">
+    <table>
+      <thead><tr><th>是什么</th><th>地址</th></tr></thead>
+      <tbody>
+        <tr><td>飞书开放平台</td><td><a href="https://open.feishu.cn/app" target="_blank" rel="noopener">open.feishu.cn/app</a></td></tr>
+        <tr><td>凭证与基础信息</td><td><code>open.feishu.cn/app/&lt;AppID&gt;/baseinfo</code></td></tr>
+        <tr><td>安全设置（重定向 URL）</td><td><code>open.feishu.cn/app/&lt;AppID&gt;/safe</code></td></tr>
+        <tr><td>权限管理</td><td><code>open.feishu.cn/app/&lt;AppID&gt;/permission</code></td></tr>
+        <tr><td>WB 本机 MCP 端点</td><td><code>http://127.0.0.1:3847/mcp</code></td></tr>
+        <tr><td>WB 本机 OAuth 回调</td><td><code>http://127.0.0.1:3846/</code></td></tr>
+        <tr><td>WB 本机网关</td><td><code>http://127.0.0.1:3847/</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>三条要记住的规矩</h3>
+  <ol>
+    <li><strong>改完凭证下一条消息就生效</strong>，不用重启也不用新建对话</li>
+    <li><strong>飞书重定向地址一字不差</strong>，协议、端口、末尾斜杠都要对</li>
+    <li><strong>权限模式别乱开</strong>，「全部放行」「完全控制」会让 AI 直接动手</li>
+  </ol>
+</section>
+
+<footer>
+  WorkBuddy 手机版 2.0.0-alpha75 · 完整使用指导<br>
+  文档随包版本更新 · 2026-12-18
+</footer>
+
+</div>
+</body>
+</html>

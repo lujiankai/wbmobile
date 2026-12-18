@@ -1,0 +1,173 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:wbmobile/wb/memory.dart';
+
+MemSelection _sel({
+  int inputVersion = 0,
+  String sessionId = 's1',
+  String ownerId = 'u1',
+  String projectId = '',
+  List<MemPick>? items,
+  int totalTokens = 60,
+  String block = '<system-reminder data-role="memory">x</system-reminder>',
+}) {
+  return MemSelection(
+    inputVersion: inputVersion,
+    sessionId: sessionId,
+    ownerId: ownerId,
+    projectId: projectId,
+    items: items ??
+        [
+          MemPick(
+            id: 'm1',
+            revision: 1,
+            type: 'pref',
+            scope: 'user',
+            projectId: '',
+            factKey: 'build.target_abi',
+            summary: '以后打包只要 ARM64',
+            tokens: 20,
+            score: 4.5,
+            reasons: const ['关键词：打包'],
+          ),
+        ],
+    totalTokens: totalTokens,
+    block: block,
+    remaining: 940,
+    gen: 0,
+  );
+}
+
+void main() {
+  test('MemPick.fromJson 解析原生返回的条目', () {
+    final p = MemPick.fromJson({
+      'id': 'm_1',
+      'revision': 3,
+      'type': 'pref',
+      'scope': 'user',
+      'projectId': '',
+      'factKey': 'build.target_abi',
+      'summary': '打包只要 ARM64',
+      'tokens': 18,
+      'score': 6.5,
+      'reasons': ['关键词：打包', '已置顶'],
+    });
+    expect(p.id, 'm_1');
+    expect(p.revision, 3);
+    expect(p.summary, '打包只要 ARM64');
+    expect(p.tokens, 18);
+    expect(p.reasons, ['关键词：打包', '已置顶']);
+  });
+
+  test('MemSelection.fromJson 绑定输入版本/会话/账号/项目', () {
+    final s = MemSelection.fromJson(
+      {
+        'items': [
+          {'id': 'm1', 'revision': 2, 'type': 'pref', 'summary': 'x', 'tokens': 10, 'reasons': []}
+        ],
+        'totalTokens': 70,
+        'block': '<system-reminder data-role="memory">x</system-reminder>',
+        'remaining': 930,
+        'gen': 0,
+      },
+      inputVersion: 7,
+      sessionId: 's1',
+      ownerId: 'u1',
+      projectId: 'p1',
+    );
+    expect(s.items.length, 1);
+    expect(s.totalTokens, 70);
+    expect(s.stillValid(inputVersion: 7, sessionId: 's1', ownerId: 'u1', projectId: 'p1'), isTrue);
+    expect(s.stillValid(inputVersion: 8, sessionId: 's1', ownerId: 'u1', projectId: 'p1'), isFalse);
+    expect(s.stillValid(inputVersion: 7, sessionId: 's2', ownerId: 'u1', projectId: 'p1'), isFalse);
+    expect(s.stillValid(inputVersion: 7, sessionId: 's1', ownerId: 'u2', projectId: 'p1'), isFalse);
+    expect(s.stillValid(inputVersion: 7, sessionId: 's1', ownerId: 'u1', projectId: 'p2'), isFalse);
+  });
+
+  test('迟到结果（输入已变）会被 accept 丢弃', () {
+    final d = MemDraft()
+      ..sessionId = 's1'
+      ..ownerId = 'u1';
+    d.inputChanged(); // version 1
+    final stale = _sel(inputVersion: 0, sessionId: 's1', ownerId: 'u1');
+    expect(d.accept(stale), isFalse);
+    expect(d.selection, isNull);
+
+    final fresh = _sel(inputVersion: 1, sessionId: 's1', ownerId: 'u1');
+    expect(d.accept(fresh), isTrue);
+    expect(d.selection, isNotNull);
+  });
+
+  test('切会话 / 切账号 / 切项目后，旧预览一律作废', () {
+    final d = MemDraft()
+      ..sessionId = 's1'
+      ..ownerId = 'u1';
+    final s = _sel(inputVersion: d.inputVersion, sessionId: 's1', ownerId: 'u1');
+    expect(d.accept(s), isTrue);
+
+    d.reset(sessionId: 's2', ownerId: 'u1');
+    expect(d.selection, isNull);
+    expect(d.accept(s), isFalse, reason: '旧会话的预览不能再用');
+
+    d.sessionId = 's1';
+    d.reset(sessionId: 's1', ownerId: 'u2');
+    expect(d.accept(s), isFalse, reason: '换账号后旧 owner 的预览作废');
+
+    final d2 = MemDraft()
+      ..sessionId = 's1'
+      ..ownerId = 'u1'
+      ..projectId = 'p1';
+    expect(d2.accept(_sel(inputVersion: d2.inputVersion, sessionId: 's1', ownerId: 'u1', projectId: 'p1')), isTrue);
+    d2.projectChanged('p2');
+    expect(d2.selection, isNull);
+    expect(d2.accept(_sel(inputVersion: d2.inputVersion, sessionId: 's1', ownerId: 'u1', projectId: 'p1')), isFalse);
+  });
+
+  test('移除单条后不会再被悄悄加回来；excluded 跨输入变化保留', () {
+    final d = MemDraft()
+      ..sessionId = 's1'
+      ..ownerId = 'u1';
+    final s = _sel(
+      inputVersion: d.inputVersion,
+      sessionId: 's1',
+      ownerId: 'u1',
+      items: [
+        MemPick(id: 'a', revision: 1, type: 'pref', scope: 'user', projectId: '', factKey: '', summary: 'A', tokens: 10, score: 4, reasons: const []),
+        MemPick(id: 'b', revision: 1, type: 'pref', scope: 'user', projectId: '', factKey: '', summary: 'B', tokens: 10, score: 3, reasons: const []),
+      ],
+    );
+    expect(d.accept(s), isTrue);
+    d.removeItem('a');
+    expect(d.excluded.contains('a'), isTrue);
+    expect(d.selection!.items.map((e) => e.id).toList(), ['b']);
+
+    d.inputChanged(); // 用户继续打字
+    expect(d.excluded.contains('a'), isTrue, reason: 'excluded 必须留着，刷新时带上');
+    expect(d.accept(s), isFalse, reason: '旧版本的预览作废');
+    d.inputChanged(); // 模拟用户想把 a 加回来也不行：只能刷新后由原生按 excluded 重新选
+    expect(d.excluded.contains('a'), isTrue);
+  });
+
+  test('本次不用：清掉预览且 blocked；恢复后允许再预览', () {
+    final d = MemDraft()
+      ..sessionId = 's1'
+      ..ownerId = 'u1';
+    expect(d.accept(_sel(inputVersion: d.inputVersion, sessionId: 's1', ownerId: 'u1')), isTrue);
+    d.skipThisTurn();
+    expect(d.skipTurn, isTrue);
+    expect(d.selection, isNull);
+    d.allowThisTurn();
+    expect(d.skipTurn, isFalse);
+  });
+
+  test('reset 清空 excluded / skipTurn', () {
+    final d = MemDraft()
+      ..sessionId = 's1'
+      ..ownerId = 'u1';
+    d.excluded.add('x');
+    d.skipTurn = true;
+    d.reset(sessionId: 's2', ownerId: 'u1');
+    expect(d.excluded, isEmpty);
+    expect(d.skipTurn, isFalse);
+  });
+}

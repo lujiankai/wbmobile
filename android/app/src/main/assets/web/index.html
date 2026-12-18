@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#0f1115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>WorkBuddy</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css?v=__BUILD__">
+</head>
+<body>
+
+<!-- 启动检查 -->
+<div id="boot" class="boot">
+  <div class="boot-logo">✦</div>
+  <div class="boot-text" id="boot-text">正在启动…</div>
+  <div class="boot-hint hidden" id="boot-hint"></div>
+  <div id="web-access" class="web-access hidden">
+    <label for="web-key">在手机应用的「运行环境」中生成 Web 控制台口令，粘贴到下方。口令有效期为 30 分钟。</label>
+    <input id="web-key" type="password" autocomplete="off" maxlength="80" placeholder="控制台口令">
+    <button id="web-unlock" type="button" class="primary">连接</button>
+  </div>
+  <button id="boot-retry" class="primary hidden">重试</button>
+</div>
+
+<!-- 主界面 -->
+<div id="app" class="app hidden">
+  <header class="topbar">
+    <button id="btn-menu" class="icon-btn" aria-label="菜单">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>
+    </button>
+    <button id="title-wrap" class="title-wrap" aria-label="模型与参数设置">
+      <span class="tb-title" id="top-title">新对话</span>
+      <span class="model"><span id="top-model">Auto</span><i class="caret">▾</i></span>
+    </button>
+    <button id="btn-new" class="icon-btn" aria-label="新对话">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>
+    </button>
+  </header>
+
+  <div id="scrim" class="scrim"></div>
+
+  <aside id="drawer" class="drawer">
+    <div class="drawer-head">
+      <div class="drawer-title">会话</div>
+      <div class="drawer-head-right">
+        <div id="conn-dot" class="conn"><i></i><span>已连接</span></div>
+        <button id="btn-close" class="icon-btn" aria-label="关闭">
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>
+        </button>
+      </div>
+    </div>
+    <div id="session-list" class="session-list"></div>
+    <div class="drawer-foot">
+      <button id="btn-memory" class="ghost-btn">记忆</button>
+      <button id="btn-skills" class="ghost-btn">技能</button>
+      <button id="btn-settings" class="ghost-btn">设置</button>
+      <button id="btn-env" class="ghost-btn">环境</button>
+      <button id="btn-vscreen" class="ghost-btn">虚拟屏</button>
+      <button id="btn-adb" class="ghost-btn">无线调试</button>
+    </div>
+  </aside>
+
+  <main id="chat" class="chat">
+    <div id="empty" class="empty">
+      <div class="empty-mark">✦</div>
+      <p>问点什么，或者直接下达任务</p>
+    </div>
+    <div id="messages" class="messages"></div>
+  </main>
+
+  <footer class="composer">
+    <div id="skill-strip" class="attach-strip hidden"></div>
+    <div id="attach-strip" class="attach-strip hidden"></div>
+    <div class="composer-inner">
+      <button id="btn-slash" class="icon-btn attach-btn" aria-label="选择技能">
+        <span class="slash-ic">/</span>
+      </button>
+      <button id="btn-attach" class="icon-btn attach-btn" aria-label="添加附件">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path d="M16.5 6.5l-7.8 7.8a3 3 0 104.2 4.2l7.8-7.8a5 5 0 10-7.1-7.1L5.5 13a7 7 0 109.9 9.9l6.4-6.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/></svg>
+      </button>
+      <textarea id="input" rows="1" placeholder="发消息…" enterkeyhint="send"></textarea>
+      <button id="btn-send" class="send" aria-label="发送" disabled>
+        <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 12l16-8-6 8 6 8-16-8z" fill="currentColor"/></svg>
+      </button>
+      <button id="btn-stop" class="send stop hidden" aria-label="停止">
+        <svg viewBox="0 0 24 24" width="18" height="18"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
+      </button>
+    </div>
+    <input id="f-attach" type="file" multiple class="hidden"
+           accept="image/*,text/*,application/pdf,application/json,application/zip,application/octet-stream">
+  </footer>
+
+  <!-- 底部弹层：模型 / 思考深度 / 权限模式 / 会话操作 -->
+  <div id="sheet-scrim" class="sheet-scrim"></div>
+  <div id="sheet" class="sheet" role="dialog">
+    <div class="sheet-head">
+      <span id="sheet-title">模型</span>
+      <button id="sheet-close" class="ghost-btn">关闭</button>
+    </div>
+    <div id="sheet-body" class="sheet-body"></div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+</div>
+
+<script src="/app.js?v=__BUILD__"></script>
+</body>
+</html>

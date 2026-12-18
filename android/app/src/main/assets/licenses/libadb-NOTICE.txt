@@ -1,0 +1,29 @@
+Wireless ADB pairing support in WorkBuddy includes code derived from:
+
+1. Shizuku (moe.shizuku.manager.adb / libadb.so)
+   - Copyright: RikkaApps Shizuku contributors
+   - License: Apache License 2.0
+   - libadb.so is Shizuku v13.6.0 adb_pairing.cpp + statically linked
+     BoringSSL, prebuilt for arm64-v8a. It implements only the SPAKE2+
+     pairing primitive; the pairing protocol and ADB TLS client are pure
+     Java in this application.
+   - The six JNI registrations and the
+     moe.shizuku.manager.adb.PairingContext class identity are preserved.
+
+2. Droidance (com.droidance.core.device.air.*)
+   - Copyright: 2026 YBBLab
+   - License: Apache License 2.0
+   - The pairing protocol, ADB protocol client, ADB RSA key / certificate
+     DER construction, and mDNS discovery were ported to Java from
+     AirPairingClient.kt, AirAdbClient.kt, AirAdbKey.kt and
+     AirMdnsDiscovery.kt.
+
+3. BoringSSL (statically linked into libadb.so)
+   - Copyright: The BoringSSL Authors
+   - License: ISC-style / OpenSSL / SSLeay licenses; see
+     https://boringssl.googlesource.com/boringssl/+/HEAD/LICENSE
+
+4. Fiat Crypto (used by BoringSSL) and the Android NDK
+   - Copyright: their respective authors; Apache-2.0 / NDK license.
+
+Full Apache License 2.0 text: https://www.apache.org/licenses/LICENSE-2.0
