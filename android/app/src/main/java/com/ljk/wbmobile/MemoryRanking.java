@@ -101,6 +101,8 @@ final class MemoryRanking {
 
     static class Pick {
         Item item;
+        String summary;
+        String line;
         int tokens;
         double score;
         List<String> reasons;
@@ -295,10 +297,15 @@ final class MemoryRanking {
      * 使用次数不参与打分（不能代替相关性）。
      */
     static Pick score(Item it, Set<String> qterms, String inputLower, Req req) {
-        String summary = lower(it.summary);
+        return score(it, qterms, inputLower, req, it.summary);
+    }
+
+    private static Pick score(Item it, Set<String> qterms, String inputLower, Req req, String selected) {
+        String summary = lower(selected);
         String tags = lower(it.tags);
         String key = lower(it.factKey);
-        String body = lower(it.body);
+        // 导入的长文只按实际发送的片段计分，正文其他段落不增加分数。
+        String body = LegacyMemoryText.applies(it) ? "" : lower(it.body);
         if (body.length() > 2000) body = body.substring(0, 2000);
 
         int hitSum = 0, hitTag = 0, hitKey = 0, hitBody = 0;
@@ -339,6 +346,7 @@ final class MemoryRanking {
         score += 3.0 * hitSum + 2.0 * hitTag + 2.0 * hitKey + Math.min(2, hitBody) * 1.0;
 
         List<String> reasons = new ArrayList<>();
+        if (LegacyMemoryText.applies(it)) reasons.add("旧文件正文");
         if (!sumHits.isEmpty()) reasons.add("关键词：" + join(sumHits, "、"));
         if (!tagHits.isEmpty()) reasons.add("标签命中");
         if (!keyHits.isEmpty()) reasons.add("事实键：" + join(keyHits, "、"));
@@ -415,10 +423,14 @@ final class MemoryRanking {
      * 并在头部带记忆编号与适用包名@版本——Agent 执行时按这些字段重新识别当前界面。
      */
     static String buildLine(Item it) {
+        return buildLine(it, it.summary);
+    }
+
+    static String buildLine(Item it, String selected) {
         String key = oneLine(it.factKey, 80);
         if (!"exp".equals(it.type)) {
             String head = "- [" + typeCn(it.type) + (key.isEmpty() ? "" : " · " + key) + "] ";
-            return head + oneLine(it.summary, 160);
+            return head + oneLine(selected, 160);
         }
         String id = it.id == null ? "" : it.id.trim();
         StringBuilder tag = new StringBuilder(typeCn(it.type));
@@ -478,16 +490,25 @@ final class MemoryRanking {
 
     // ------------------------------------------------------------------ 选择 + 预算
 
+    static String injectionKey(String id, String fragment) {
+        return fragment.isEmpty() ? id : id + "#" + fragment;
+    }
+
+    static Set<String> queryTerms(String input, String lastQuery) {
+        Set<String> qterms = terms(input);
+        if (isContinuation(input) && lastQuery != null && !MemoryGuard.excludeTurn(lastQuery)) {
+            qterms.addAll(terms(lastQuery));
+        }
+        return qterms;
+    }
+
     static Result select(List<Item> all, Req req) {
         Result result = new Result();
         if (all == null || all.isEmpty() || req == null) return result;
         String input = req.input == null ? "" : req.input.trim();
         if (input.isEmpty() || input.startsWith("/")) return result;
 
-        Set<String> qterms = terms(input);
-        if (isContinuation(input) && req.lastQuery != null && !req.lastQuery.trim().isEmpty()) {
-            qterms.addAll(terms(req.lastQuery));
-        }
+        Set<String> qterms = queryTerms(input, req.lastQuery);
         String inputLower = input.toLowerCase(Locale.ROOT);
         String projectId = req.projectId == null ? "" : req.projectId;
 
@@ -502,21 +523,27 @@ final class MemoryRanking {
                 continue;
             }
             if (req.excluded != null && req.excluded.contains(it.id)) continue;
-            if (req.injected != null) {
-                Integer rev = req.injected.get(it.id);
-                if (rev != null && rev == it.revision) continue; // 同版记忆还在上下文里，不重复追加
-            }
+            if (!req.experienceId.isEmpty() && !req.experienceId.equals(it.id)) continue;
+            String selected = LegacyMemoryText.select(it, qterms);
+            if (selected == null) continue;
             Pick p;
             if (!req.experienceId.isEmpty()) {
-                if (!req.experienceId.equals(it.id) || !"exp".equals(it.type)) continue;
+                if (!"exp".equals(it.type)) continue;
                 p = new Pick();
                 p.item = it;
                 p.reasons = Collections.singletonList("手动选择");
             } else {
-                p = score(it, qterms, inputLower, req);
+                p = score(it, qterms, inputLower, req, selected);
             }
             if (p == null) continue;
-            p.tokens = estimateTokens(buildLine(it)) + 1;
+            p.summary = selected;
+            p.line = buildLine(it, selected);
+            String fragment = LegacyMemoryText.fingerprint(it, p.line);
+            if (req.injected != null) {
+                Integer rev = req.injected.get(injectionKey(it.id, fragment));
+                if (rev != null && rev == it.revision) continue;
+            }
+            p.tokens = estimateTokens(p.line) + 1;
             scored.add(p);
         }
         if (scored.isEmpty()) return result;
@@ -543,8 +570,8 @@ final class MemoryRanking {
             }
             int cap = capOf(p.item.type);
             int ti = typeIndex(p.item.type);
-            String line = buildLine(p.item);
-            int tk = estimateTokens(line) + 1;
+            String line = p.line;
+            int tk = p.tokens;
             if (typeSpent[ti] + tk > cap) {
                 result.dropped.add(new String[]{p.item.id, "分类预算不足"});
                 continue;

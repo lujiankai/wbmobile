@@ -39,7 +39,7 @@ import java.util.TimeZone;
  */
 final class MemoryStore {
     private static final String DB_NAME = "wb_memory.db";
-    private static final int DB_VER = 3;
+    private static final int DB_VER = 4;
 
     private static final String[] DDL = {
             "CREATE TABLE IF NOT EXISTS memories ("
@@ -63,7 +63,8 @@ final class MemoryStore {
             "CREATE TABLE IF NOT EXISTS session_memory (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,"
                     + "owner_id TEXT NOT NULL, project_id TEXT NOT NULL DEFAULT '', context_gen INTEGER NOT NULL DEFAULT 0,"
                     + "memory_id TEXT NOT NULL, revision INTEGER NOT NULL, state TEXT NOT NULL, token_est INTEGER NOT NULL DEFAULT 0,"
-                    + "turn_id TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, UNIQUE(session_id, context_gen, memory_id, revision))",
+            + "turn_id TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, fragment TEXT NOT NULL DEFAULT '',"
+            + "UNIQUE(session_id, context_gen, memory_id, revision, fragment))",
             "CREATE INDEX IF NOT EXISTS ix_sm_session ON session_memory(session_id, context_gen)",
             "CREATE TABLE IF NOT EXISTS usage_events (id INTEGER PRIMARY KEY AUTOINCREMENT, anon TEXT NOT NULL,"
                     + "owner_id TEXT NOT NULL DEFAULT '', project_id TEXT NOT NULL DEFAULT '', session_id TEXT NOT NULL DEFAULT '',"
@@ -128,20 +129,23 @@ final class MemoryStore {
                         + " sample TEXT NOT NULL DEFAULT '', hits INTEGER NOT NULL DEFAULT 0,"
                         + " first_at INTEGER NOT NULL, last_at INTEGER NOT NULL)");
             }
-            if (oldV < 3) {
-                // SQLiteOpenHelper wraps the schema change and the copy in one transaction.
+            if (oldV < 4) {
+                // 在 SQLiteOpenHelper 的升级事务内替换唯一索引，旧引用保留空片段标识。
                 db.execSQL("DROP INDEX IF EXISTS ix_sm_session");
                 db.execSQL("ALTER TABLE session_memory RENAME TO session_memory_old");
-                db.execSQL("ALTER TABLE import_log RENAME TO import_log_old");
+                if (oldV < 3) db.execSQL("ALTER TABLE import_log RENAME TO import_log_old");
                 onCreate(db);
-                db.execSQL("INSERT INTO session_memory SELECT * FROM session_memory_old");
-                db.execSQL("INSERT INTO import_log(source_path,content_hash,memory_id,imported_at,owner_id)"
-                        + " SELECT l.source_path,l.content_hash,l.memory_id,l.imported_at,m.owner_id"
-                        + " FROM import_log_old l JOIN memories m ON m.id=l.memory_id");
+                String cols = "id,session_id,owner_id,project_id,context_gen,memory_id,revision,state,token_est,turn_id,created_at";
+                db.execSQL("INSERT INTO session_memory(" + cols + ") SELECT " + cols + " FROM session_memory_old");
                 db.execSQL("DROP TABLE session_memory_old");
-                db.execSQL("DROP TABLE import_log_old");
-                db.execSQL("UPDATE session_scope SET last_query=''");
-                db.execSQL("DELETE FROM learn_signals");
+                if (oldV < 3) {
+                    db.execSQL("INSERT INTO import_log(source_path,content_hash,memory_id,imported_at,owner_id)"
+                            + " SELECT l.source_path,l.content_hash,l.memory_id,l.imported_at,m.owner_id"
+                            + " FROM import_log_old l JOIN memories m ON m.id=l.memory_id");
+                    db.execSQL("DROP TABLE import_log_old");
+                    db.execSQL("UPDATE session_scope SET last_query=''");
+                    db.execSQL("DELETE FROM learn_signals");
+                }
             }
         }
     }
@@ -379,16 +383,7 @@ final class MemoryStore {
             }
         }
 
-        Map<String, Integer> injected = new LinkedHashMap<>();
-        if (!sessionId.isEmpty()) {
-            Cursor c = db.rawQuery("SELECT memory_id, revision FROM session_memory WHERE session_id=? AND context_gen=? AND state='injected' ORDER BY revision",
-                    new String[]{sessionId, String.valueOf(gen)});
-            try {
-                while (c.moveToNext()) injected.put(c.getString(0), c.getInt(1));
-            } finally {
-                c.close();
-            }
-        }
+        Map<String, Integer> injected = loadInjected(db, sessionId, gen);
 
         List<MemoryRanking.Item> items = loadActive(db, owner, now);
         MemoryRanking.Req req = new MemoryRanking.Req();
@@ -435,6 +430,18 @@ final class MemoryStore {
         return out;
     }
 
+    private static Map<String, Integer> loadInjected(SQLiteDatabase db, String sid, long gen) {
+        Map<String, Integer> injected = new LinkedHashMap<>();
+        try (Cursor c = db.rawQuery("SELECT memory_id, revision, fragment FROM session_memory"
+                + " WHERE session_id=? AND context_gen=? AND state='injected' ORDER BY revision",
+                new String[]{sid, String.valueOf(gen)})) {
+            while (c.moveToNext()) {
+                injected.put(MemoryRanking.injectionKey(c.getString(0), c.getString(2)), c.getInt(1));
+            }
+        }
+        return injected;
+    }
+
     private static JSONObject pickJson(MemoryRanking.Pick p) throws Exception {
         JSONObject o = new JSONObject();
         o.put("id", p.item.id);
@@ -443,7 +450,7 @@ final class MemoryStore {
         o.put("scope", p.item.scope);
         o.put("projectId", p.item.projectId);
         o.put("factKey", p.item.factKey);
-        o.put("summary", p.item.summary);
+        o.put("summary", p.summary);
         o.put("tokens", p.tokens);
         o.put("score", Math.round(p.score * 10.0) / 10.0);
         JSONArray rs = new JSONArray();
@@ -496,14 +503,8 @@ final class MemoryStore {
                 db.setTransactionSuccessful();
                 return out;
             }
-            Map<String, Integer> injected = new LinkedHashMap<>();
-            Cursor ic = db.rawQuery("SELECT memory_id, revision FROM session_memory WHERE session_id=? AND context_gen=? AND state='injected' ORDER BY revision",
-                    new String[]{sessionId, String.valueOf(gen)});
-            try {
-                while (ic.moveToNext()) injected.put(ic.getString(0), ic.getInt(1));
-            } finally {
-                ic.close();
-            }
+            Map<String, Integer> injected = loadInjected(db, sessionId, gen);
+            Set<String> terms = MemoryRanking.queryTerms(input, str(args, "lastQuery", ""));
 
             int remaining = Math.max(0, MemoryRanking.HARD_BUDGET - (int) appended);
             int[] typeSpent = new int[5];
@@ -546,7 +547,11 @@ final class MemoryStore {
                     dropped.put(new JSONObject().put("id", id).put("why", "版本已变"));
                     continue;
                 }
-                Integer already = injected.get(it.id);
+                String selected = LegacyMemoryText.select(it, terms);
+                if (selected == null) continue;
+                String line = MemoryRanking.buildLine(it, selected);
+                String key = MemoryRanking.injectionKey(it.id, LegacyMemoryText.fingerprint(it, line));
+                Integer already = injected.get(key);
                 if (already != null && already == it.revision) {
                     dropped.put(new JSONObject().put("id", id).put("why", "本会话已注入"));
                     continue;
@@ -555,7 +560,6 @@ final class MemoryStore {
                     dropped.put(new JSONObject().put("id", id).put("why", "超过 5 条上限"));
                     continue;
                 }
-                String line = MemoryRanking.buildLine(it);
                 int tk = MemoryRanking.estimateTokens(line) + 1;
                 int ti = typeIndex(it.type);
                 if (typeSpent[ti] + tk > MemoryRanking.capOf(it.type)) {
@@ -571,7 +575,7 @@ final class MemoryStore {
                 }
                 typeSpent[ti] += tk;
                 accepted.add(it);
-                injected.put(it.id, it.revision);
+                injected.put(key, it.revision);
                 lines.add(line);
                 picked.put(new JSONObject().put("id", it.id).put("revision", it.revision).put("tokens", tk));
             }
@@ -596,6 +600,7 @@ final class MemoryStore {
                 sm.put("context_gen", gen);
                 sm.put("memory_id", it.id);
                 sm.put("revision", it.revision);
+                sm.put("fragment", LegacyMemoryText.fingerprint(it, lines.get(i)));
                 sm.put("state", "injected");
                 sm.put("token_est", charge);
                 sm.put("turn_id", turnId);

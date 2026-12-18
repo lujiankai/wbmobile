@@ -182,7 +182,7 @@ class _MemRefSheetState extends State<_MemRefSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '本轮选中的内容会发给模型并随会话保留。上下文压缩前，同一版本只追加一次，累计上限约 1000 token。', 
+                      '本轮选中的内容会发给模型并随会话保留。上下文压缩前，普通记忆按版本去重，旧文件按片段去重，累计上限约 1000 token。',
                       style: TextStyle(color: Wb.dim, fontSize: 10.5, height: 1.5),
                     ),
                     const SizedBox(height: 8),
@@ -1205,7 +1205,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('只读扫描，原文件保留不动；按「来源 + 内容」去重，重复导入不会产生副本。',
+                Text('保留原文件，按来源和内容去重。每份文件每轮最多引用一个相关正文片段。',
                     style: TextStyle(color: Wb.dim, fontSize: 11, height: 1.4)),
                 const SizedBox(height: 6),
                 Wrap(

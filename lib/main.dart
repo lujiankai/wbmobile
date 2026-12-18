@@ -1300,6 +1300,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             final r = await MemApi.commit(
               owner: owner0, projectId: project0, sessionId: sid0, turnId: turnId,
               gen: sel.gen, model: _modelId, input: text,
+              lastQuery: _recentLearn.isEmpty ? '' : _recentLearn.last,
               items: [for (final it in sel.items) {'id': it.id, 'revision': it.revision}],
             ).timeout(const Duration(seconds: 2));
             if (!valid()) {

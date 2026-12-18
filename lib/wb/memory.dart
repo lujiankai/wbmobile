@@ -55,16 +55,18 @@ class MemApi {
     required String turnId,
     required String model,
     required String input,
+    String lastQuery = '',
     required List<Map<String, dynamic>> items,
   }) =>
       call('commit', {
         'owner': owner,
         'projectId': projectId,
         'sessionId': sessionId,
-      'gen': gen,
-      'turnId': turnId,
+        'gen': gen,
+        'turnId': turnId,
         'model': model,
         'input': input,
+        'lastQuery': lastQuery,
         'items': items,
       });
 
