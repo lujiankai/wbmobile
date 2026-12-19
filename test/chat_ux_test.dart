@@ -43,6 +43,28 @@ class _Client extends Fake implements HttpClient {
         ],
       },
       '/api/v1/sessions/original/replay' => {'events': []},
+      '/api/v1/sessions/replayed/replay' => {
+        'events': [
+          for (final part in ['部分', '回答'])
+            {'update': {
+              'sessionUpdate': 'agent_message_chunk',
+              '_meta': {'codebuddy.ai/messageId': 'm1'},
+              'content': {'text': part},
+            }},
+          for (final pair in [('m2', '已完成回答'), ('m3', '又停了')])
+            {'update': {
+              'sessionUpdate': 'agent_message_chunk',
+              'messageId': pair.$1,
+              '_meta': {'codebuddy.ai/requestId': 'r2'},
+              'content': {'text': pair.$2},
+            }},
+          {'update': {
+            'sessionUpdate': 'agent_message_chunk', 'messageId': 'm4',
+            'content': {'text': '中断'},
+          }},
+          {'update': {'sessionUpdate': 'session_end', 'stopReason': 'cancelled'}},
+        ],
+      },
       '/api/v1/sessions/new/replay' => {
         'events': [
           {
@@ -51,6 +73,8 @@ class _Client extends Fake implements HttpClient {
               'content': {'text': '另一会话的历史消息'},
             },
           },
+          {'update': {'sessionUpdate': 'usage_update', 'used': 91, 'size': 100}},
+          {'update': {'sessionUpdate': 'usage_update', 'used': 0, 'size': 0}},
         ],
       },
       _ => throw UnsupportedError('$method $url'),
@@ -99,6 +123,8 @@ class _Bridge {
   int port = 8890;
   String session = 'original';
   bool failPrompt = false;
+  bool restoring = false;
+  bool restoredResult = false;
   bool failResume = false;
   bool largePhoto = false;
   bool enableMemory = false;
@@ -113,6 +139,20 @@ class _Bridge {
   Iterable<MethodCall> requests(String method) =>
       calls.where((call) => call.method == method);
 
+  void update(String type, Map<String, Object> data) {
+    emit({
+      'method': 'session/update',
+      'params': {
+        'sessionId': session,
+        'update': {'sessionUpdate': type, ...data},
+      },
+    });
+  }
+
+  void finish([String reason = 'end_turn']) {
+    emit({'id': 1, 'result': {'stopReason': reason}});
+  }
+
   void emit(Map<String, Object> message) {
     events.success({
       'seq': ++_seq,
@@ -125,7 +165,12 @@ class _Bridge {
     calls.add(call);
     switch (call.method) {
       case 'env':
-        return {'port': port, 'acpSession': session, 'acpReady': port > 0};
+        return {
+          'port': port, 'acpSession': session, 'acpReady': port > 0,
+          if (restoring) 'acpTurn': 'background-token',
+          if (restoring) 'acpAnswered': ['acp:10'],
+          if (restoredResult) 'acpLastCompleted': true,
+        };
       case 'retryStartup':
         port = 8890;
         return true;
@@ -151,12 +196,37 @@ class _Bridge {
         }
         return '{"ok":true}';
       case 'acpModels':
-        return null;
+        return jsonEncode({
+          'currentModelId': 'sample',
+          'availableModels': [
+            {
+              'modelId': 'sample', 'name': 'Model with a very long name',
+              '_meta': {'credits': 'x0.29'},
+            },
+          ],
+        });
       case 'acpConfigOptions':
         return jsonEncode([
           {'id': 'mode', 'currentValue': 'default'},
         ]);
+      case 'acpStoppedReplies':
+        return call.arguments['sessionId'] == 'replayed' ? ['m:m1', 'r:r2'] : <String>[];
       case 'acpReplay':
+        if (restoring) {
+          for (final id in [10, 11]) {
+            events.success({
+              'seq': ++_seq, 'turn': 'background-token',
+              'raw': jsonEncode({
+                'method': 'session/request_permission', 'id': id,
+                'params': {
+                  'sessionId': session,
+                  'toolCall': {'title': '后台操作 $id'},
+                  'options': [{'kind': 'allow_once', 'optionId': 'allow_once'}],
+                },
+              }),
+            });
+          }
+        }
         return 0;
       case 'acpNewSession':
         return session = 'new';
@@ -177,6 +247,7 @@ class _Bridge {
         if (failPrompt) throw PlatformException(code: 'SEND_FAILED');
         return true;
       case 'acpConnect':
+      case 'acpCancel':
       case 'acpReply':
       case 'kvSet':
       case 'systemBars':
@@ -203,7 +274,12 @@ class _Bridge {
       ),
     );
     await tester.pumpWidget(const WbApp());
-    await tester.pumpAndSettle();
+    if (restoring) {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    } else {
+      await tester.pumpAndSettle();
+    }
   }
 }
 
@@ -277,6 +353,199 @@ void main() {
     expect(cleanUserText('原文${_Bridge.block}'), '原文');
   });
 
+  testWidgets('用量不四舍五入，收起提醒后仅升级时再提示，压缩保留草稿', (tester) async {
+    final bridge = _Bridge();
+    await bridge.launch(tester);
+    await tester.binding.setSurfaceSize(const Size(320, 700));
+    await _send(tester, '回顾');
+    void usage(int used) => bridge.update('usage_update', {
+      'used': used, 'size': 1000, '_meta': {'codebuddy.ai/requestCredits': 15.49},
+    });
+    usage(699);
+    await tester.pump();
+    expect(find.textContaining('上下文已用'), findsNothing);
+    usage(700);
+    await tester.pump();
+    expect(find.text('上下文已用 70%'), findsOneWidget);
+    expect(find.text('压缩上下文'), findsNothing);
+    await tester.tap(find.byTooltip('收起上下文提醒'));
+    usage(899);
+    await tester.pump();
+    expect(find.textContaining('上下文已用'), findsNothing);
+    usage(900);
+    bridge.update('usage_update', {'used': 0, 'size': 0});
+    await tester.pump();
+    expect(find.text('上下文已用 90%'), findsOneWidget);
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, '压缩上下文')).onPressed, isNull);
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, '新建对话')).onPressed, isNull);
+    bridge.finish();
+    await tester.pumpAndSettle();
+    expect(find.text('会话累计 15.49 积分'), findsOneWidget);
+    expect(find.textContaining('本轮 15.49 积分'), findsOneWidget);
+    expect(find.text(' x0.29'), findsOneWidget);
+    await _compose(tester);
+    await tester.tap(find.text('压缩上下文'));
+    await tester.pump();
+    final args = bridge.requests('acpPrompt').last.arguments as Map;
+    expect(args['text'], '/compact');
+    expect(args['parts'] ?? '', isEmpty);
+    expect(_input(tester), _draft);
+    expect(find.widgetWithText(Chip, _file), findsOneWidget);
+    bridge.update('agent_message_chunk', {
+      'content': [{'type': 'text', 'text': '<conversation_history_summary><summary>内部摘要</summary></conversation_history_summary>'}],
+      '_meta': {'codebuddy.ai/isCompactInternal': true},
+    });
+    bridge.finish();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('内部摘要'), findsNothing);
+    expect(find.textContaining('上下文已压缩'), findsOneWidget);
+    expect(find.textContaining('上下文已用'), findsNothing);
+    await _send(tester);
+    usage(700);
+    bridge.finish();
+    await tester.pumpAndSettle();
+    expect(find.text('上下文已用 70%'), findsOneWidget);
+    expect(find.text('会话累计 30.98 积分'), findsOneWidget);
+  });
+
+  testWidgets('回放恢复提醒，取消压缩不清除，新建会话保留旧草稿和旧用量', (tester) async {
+    final bridge = _Bridge()..enableMemory = true;
+    await bridge.launch(tester);
+    await _switchTo(tester, '另一对话');
+    expect(find.text('上下文已用 91%'), findsOneWidget);
+    await _switchTo(tester, '原对话');
+    expect(find.textContaining('上下文已用'), findsNothing);
+    await _send(tester, '检查');
+    bridge.update('usage_update', {'used': 93, 'size': 100});
+    bridge.finish();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('压缩上下文'));
+    await tester.pump();
+    bridge.update('agent_message_chunk', {'content': {'text': '<cb_summary>只有开头'}});
+    bridge.update('session_info_update', {
+      '_meta': {'codebuddy.ai/compact-cancelled': true},
+    });
+    bridge.finish();
+    await tester.pumpAndSettle();
+    expect(find.text('上下文已用 93%'), findsOneWidget);
+    expect(find.textContaining('上下文已压缩'), findsNothing);
+    expect(bridge.memoryEvents, isNot(contains('compacted')));
+    await _compose(tester);
+    await _tap(tester, find.widgetWithText(TextButton, '新建对话'));
+    expect(bridge.requests('acpNewSession'), hasLength(1));
+    expect(find.textContaining('上下文已用'), findsNothing);
+    expect(_input(tester), isEmpty);
+    await _switchTo(tester, '原对话');
+    expect(_input(tester), _draft);
+    expect(find.text('上下文已用 93%'), findsOneWidget);
+  });
+
+  testWidgets('自动压缩后显示后续回答和最新占用，只重置一次记忆预算', (tester) async {
+    final bridge = _Bridge()..enableMemory = true;
+    await bridge.launch(tester);
+    await _send(tester, '分析');
+    bridge.update('usage_update', {'used': 99, 'size': 100});
+    bridge.update('agent_message_chunk', {
+      '_meta': {'codebuddy.ai/isCompactInternal': true, 'codebuddy.ai/messageId': 'a'},
+      'content': [{'type': 'text', 'text': '<summary>内部摘要'}],
+    });
+    bridge.update('agent_message_chunk', {'messageId': 'a', 'content': '</summary>'});
+    bridge.update('agent_message_chunk', {'messageId': 'b', 'content': [{'text': '这是最终回复'}]});
+    bridge.update('usage_update', {'used': 73, 'size': 100});
+    bridge.finish();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('内部摘要'), findsNothing);
+    expect(find.textContaining('这是最终回复', findRichText: true), findsWidgets);
+    expect(find.text('上下文已用 73%'), findsOneWidget);
+    expect(bridge.memoryEvents.where((e) => e == 'compacted'), hasLength(1));
+  });
+
+  testWidgets('工具未完成不会显示成功，通知停止保留部分回复并同步轨迹', (tester) async {
+    final bridge = _Bridge();
+    await bridge.launch(tester);
+    await _send(tester, '请查询');
+    bridge.update('tool_call', {'toolCallId': 'tool-1', 'title': '查询', 'status': 'in_progress'});
+    await tester.pump();
+    expect(find.textContaining('执行中 · 剩余 1 步'), findsOneWidget);
+    expect(find.textContaining('已完成'), findsNothing);
+    bridge.update('agent_message_chunk', {'content': '部分回复'});
+    bridge.finish('cancelled');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已停止 · 1 次工具调用'), findsOneWidget);
+    expect(find.textContaining('部分回复', findRichText: true), findsWidgets);
+    await _tap(tester, find.text('轨迹'));
+    expect(find.text('4 字 · 已停止'), findsOneWidget);
+    expect(find.text('已停止 · 查询'), findsOneWidget);
+    expect(find.textContaining('已完成'), findsNothing);
+  });
+
+  testWidgets('页面重建时恢复当前任务，只展示尚未回答的授权并使用原轮次回包', (tester) async {
+    final bridge = _Bridge()..restoring = true;
+    await bridge.launch(tester);
+    expect(find.textContaining('后台操作 10'), findsNothing);
+    expect(find.textContaining('后台操作 11'), findsOneWidget);
+    await tester.tap(find.text('允许一次'));
+    await tester.pump(const Duration(milliseconds: 500));
+    final reply = bridge.requests('acpReply').single.arguments as Map;
+    expect(reply['turn'], 'background-token');
+    expect(reply['id'], 11);
+    bridge.events.success({
+      'seq': 3, 'turn': 'background-token',
+      'raw': jsonEncode({'id': 12, 'result': {'stopReason': 'end_turn'}}),
+    });
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('发送'), findsOneWidget);
+    expect(bridge.requests('acpPrompt'), isEmpty);
+  });
+
+  testWidgets('从已完成任务重建页面后恢复会话和上下文', (tester) async {
+    final bridge = _Bridge()..restoredResult = true..session = 'new';
+    await bridge.launch(tester);
+    expect(find.text('上下文已用 91%'), findsOneWidget);
+    expect(find.textContaining('另一会话的历史消息', findRichText: true), findsWidgets);
+    expect(bridge.requests('acpPrompt'), isEmpty);
+  });
+
+  testWidgets('历史回放按消息编号合并分块，只将已中止的回答标记为停止', (tester) async {
+    final bridge = _Bridge()..restoredResult = true..session = 'replayed';
+    await bridge.launch(tester);
+    expect(find.text('已停止'), findsNWidgets(3));
+    await _tap(tester, find.text('轨迹'));
+    expect(find.text('4 字 · 已停止'), findsOneWidget);
+    expect(find.text('5 字 · 已完成'), findsOneWidget);
+    expect(find.text('3 字 · 已停止'), findsOneWidget);
+    expect(find.text('2 字 · 已停止'), findsOneWidget);
+    expect(find.textContaining('输出中'), findsNothing);
+  });
+
+  testWidgets('通知停止时关闭待授权面板，不能回送过期决定', (tester) async {
+    final bridge = await _showPermission(tester);
+    bridge.finish('cancelled');
+    await tester.pumpAndSettle();
+    expect(find.text('允许一次'), findsNothing);
+    expect(bridge.requests('acpReply'), isEmpty);
+    expect(find.byTooltip('发送'), findsOneWidget);
+  });
+
+  testWidgets('重复提问只展示一次，通知停止不发送回答', (tester) async {
+    final bridge = _Bridge();
+    await bridge.launch(tester);
+    await _send(tester, '问我');
+    final ir = {
+      'toolName': 'AskUserQuestion', 'toolCallId': 'a', 'interruptionId': 'b',
+      'toolInput': {'questions': [{'question': '选择一个', 'options': ['A', 'B']}]},
+    };
+    bridge.update('interruption_request', ir);
+    bridge.update('session_info_update', {'_meta': {'codebuddy.ai/interruptionRequest': ir}});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('需要你回答'), findsOneWidget);
+    bridge.finish('cancelled');
+    await tester.pumpAndSettle();
+    expect(find.text('需要你回答'), findsNothing);
+    expect(bridge.requests('acpCall'), isEmpty);
+  });
+
   testWidgets('发送等待记忆确认时修改正文，不会发出旧消息或覆盖新草稿', (tester) async {
     final gate = Completer<void>();
     final bridge = _Bridge()..enableMemory = true..pendingCommit = gate;
@@ -303,6 +572,7 @@ void main() {
     expect(args['sessionId'], 'original');
     expect(args['memory'], _Bridge.block);
     expect(args['memoryOwner'], 'fake-owner');
+    expect(find.text('引用记忆 1 条 · 预计 8 token'), findsOneWidget);
     expect(args['experienceRevisions'], {'m1': 3});
     expect(bridge.memoryEvents, isNot(contains('learn')));
     bridge.emit({'id': 1, 'result': {'stopReason': 'end_turn'}});
@@ -318,6 +588,7 @@ void main() {
     await _send(tester);
     bridge.emit({'id': 1, 'result': {'stopReason': 'refusal','sensitiveInputDecision':'deny'}});
     await tester.pumpAndSettle();
+    expect(find.textContaining('引用记忆 1 条'), findsNothing);
     expect(_input(tester), _draft);
     expect(find.widgetWithText(Chip, _file), findsOneWidget);
     expect(bridge.memoryEvents.where((e) => e == 'rollback'), hasLength(1));

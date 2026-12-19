@@ -14,8 +14,10 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * ACP 长连接的持有者。
@@ -26,8 +28,7 @@ import java.util.List;
  *   · 连接活在前台服务（KeepAlive）里，UI 只是订阅者；
  *   · 事件进环形缓冲（带序号），UI 重连时从上次序号补齐，不丢步。
  *
- * 只做传输：连引擎、建会话、发一轮、取消、把 SSE 的原始 data 行转发出去。
- * 正文/思考/工具调用的解释全在 Dart 侧，避免两份解析逻辑走偏。
+ * 把 SSE 的原始 data 行转发给 Dart。通知栏只接收阶段与次数，不提取正文。
  */
 public final class WbAcpClient {
 
@@ -40,12 +41,41 @@ public final class WbAcpClient {
     }
 
     private static final class Event {
+        final int seq;
         final String raw, turn;
 
-        Event(String raw, String turn) {
+        Event(int seq, String raw, String turn) {
+            this.seq = seq;
             this.raw = raw;
             this.turn = turn;
         }
+    }
+
+    /** 未答请求及其依赖的工具事件留在原缓存内。允许中间有缺口，重放时保留原序号。 */
+    static final class ReplayBuffer {
+        private final List<Event> events = new ArrayList<>();
+
+        void append(int seq, String raw, String token, Turn active) {
+            events.add(new Event(seq, raw, token));
+            if (events.size() <= BUFFER_MAX) return;
+            int index = 0;
+            if (active != null && !active.finished) {
+                while (index < BUFFER_MAX && active.progress.neededForReplay(events.get(index).seq)) index++;
+            }
+            events.remove(index == BUFFER_MAX ? 0 : index);
+        }
+
+        int replayFrom(int fromSeq, Sink sink) {
+            int count = 0;
+            for (Event event : events) {
+                if (event.seq <= fromSeq) continue;
+                if (sink != null) sink.onEvent(event.seq, event.raw, event.turn);
+                count++;
+            }
+            return count;
+        }
+
+        void clear() { events.clear(); }
     }
 
     // 请求 id 用于校验引擎回包。turn 标识还要穿过主线程消息队列和历史重放，
@@ -53,6 +83,8 @@ public final class WbAcpClient {
     static final class Turn {
         final String token, session;
         final int requestId;
+        final TaskProgress progress = new TaskProgress();
+        final java.util.concurrent.CompletableFuture<Void> cancellation = new java.util.concurrent.CompletableFuture<>();
         boolean finished;
         String memoryOwner;
         final java.util.Map<String,Integer> experiences = new java.util.HashMap<>();
@@ -86,6 +118,15 @@ public final class WbAcpClient {
             finished = true;
             return "{\"error\":{\"message\":" + JSONObject.quote(message) + "}}";
         }
+
+        boolean matchesStop(String id, boolean notification) {
+            return (notification ? progress.actionId : token).equals(id);
+        }
+
+        String stopEvent(boolean confirmed) {
+            if (!confirmed) return "{\"error\":{\"message\":\"无法确认引擎已停止，请检查执行结果\"}}";
+            return "{\"jsonrpc\":\"2.0\",\"id\":" + requestId + ",\"result\":{\"stopReason\":\"cancelled\"}}";
+        }
     }
 
     private static boolean forSession(JSONObject event, String session) {
@@ -111,14 +152,41 @@ public final class WbAcpClient {
     }
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final List<Event> buffer = new ArrayList<>();
+    private final ReplayBuffer buffer = new ReplayBuffer();
+    private final StoppedReplies stoppedReplies = new StoppedReplies();
+
+    // 引擎回放的部分回答可能没有停止原因。只在进程内记录稳定 ID，不缓存消息正文。
+    static final class StoppedReplies {
+        private final ArrayDeque<Map.Entry<String, String>> replies = new ArrayDeque<>();
+
+        void record(String session, String key) {
+            if (key.isEmpty()) return;
+            if (replies.size() == 128) replies.removeFirst();
+            replies.addLast(new java.util.AbstractMap.SimpleImmutableEntry<>(session, key));
+        }
+
+        List<String> forSession(String session) {
+            List<String> result = new ArrayList<>();
+            for (Map.Entry<String, String> reply : replies) {
+                if (reply.getKey().equals(session)) result.add(reply.getValue());
+            }
+            return result;
+        }
+    }
+
+    synchronized List<String> stoppedReplyKeys(String session) {
+        return stoppedReplies.forSession(session);
+    }
+
     private int seq = 0;
 
     private volatile String baseUrl = "";
     private volatile String connectionId;
     private String sessionId;
     private boolean ready;
+    private boolean sessionPrompted;
     private Turn active;
+    private Turn stopping;
     /** session/new 返回的 models 原文（{availableModels, currentModelId}），供 UI 拉一次就够 */
     private String modelsJson;
     /**
@@ -142,6 +210,10 @@ public final class WbAcpClient {
         this.sink = s;
     }
 
+    synchronized void clearSink(Sink old) {
+        if (sink == old) sink = null; // 新 Activity 可能已经挂上自己的监听器
+    }
+
     public synchronized boolean isReady() {
         return ready;
     }
@@ -154,26 +226,56 @@ public final class WbAcpClient {
         return seq;
     }
 
+    /** Activity 重建时需在同一把锁内取得会话、轮次和答题状态，避免跨轮拼接。 */
+    synchronized void writeEnvironment(Map<String, Object> out) {
+        out.put("acpSession", sessionId);
+        out.put("acpReady", ready);
+        out.put("acpSeq", seq);
+        writeTurnState(out, active, stopping, sessionPrompted);
+    }
+
+    static void writeTurnState(Map<String, Object> out, Turn active, Turn stopping, boolean sessionPrompted) {
+        boolean cancelling = active != null && active == stopping;
+        boolean live = active != null && (!active.finished || cancelling);
+        out.put("acpTurn", live ? active.token : null);
+        out.put("acpStartedAt", live ? active.progress.started : 0L);
+        out.put("acpStopping", cancelling);
+        out.put("acpAnswered", live ? active.progress.answeredKeys() : new ArrayList<String>());
+        out.put("acpLastToolId", live ? active.progress.lastToolId() : "");
+        out.put("acpLastCompleted", sessionPrompted && !live);
+    }
+
     /** 重连时补历史事件；返回补发了多少条 */
     public synchronized int replayFrom(int fromSeq, Sink s) {
-        int n = 0;
-        for (int i = 0; i < buffer.size(); i++) {
-            int s0 = seq - buffer.size() + i + 1;
-            if (s0 > fromSeq) {
-                Event event = buffer.get(i);
-                if (s != null) s.onEvent(s0, event.raw, event.turn);
-                n++;
-            }
-        }
-        return n;
+        return buffer.replayFrom(fromSeq, s);
     }
 
     private synchronized void emit(String raw, String turn) {
         int number = ++seq;
-        buffer.add(new Event(raw, turn));
-        if (buffer.size() > BUFFER_MAX) buffer.remove(0);
+        buffer.append(number, raw, turn, active);
         Sink target = sink;
         if (target != null) main.post(() -> target.onEvent(number, raw, turn));
+    }
+
+    // 调用点均持有客户端锁。只在状态变化时投递不可变快照，通知 I/O 留在主线程。
+    private void publish(Turn turn) {
+        TaskProgress.Snapshot state = new TaskProgress.Snapshot(turn.progress);
+        if (state.stage == TaskProgress.Stage.STOPPED) {
+            stoppedReplies.record(turn.session, turn.progress.replyKey());
+        }
+        main.post(() -> KeepAlive.onProgress(state));
+    }
+
+    private void emitAccepted(Turn turn, JSONObject message, String raw) {
+        if (turn.progress.accept(message, seq + 1)) publish(turn);
+        emit(raw, turn.token);
+    }
+
+    static boolean idleUsage(JSONObject params, String session, boolean idle) {
+        if (!idle || session == null || session.isEmpty() || params == null ||
+                !session.equals(params.optString("sessionId"))) return false;
+        JSONObject update = params.optJSONObject("update");
+        return update != null && "usage_update".equals(update.optString("sessionUpdate"));
     }
 
     public synchronized String getBaseUrl() {
@@ -259,17 +361,18 @@ public final class WbAcpClient {
                         synchronized (WbAcpClient.this) {
                             if (Thread.currentThread() != notifyReader) return;
                             if (sessionId != null && !forSession(message, sessionId)) continue;
-                            // 常驻流没有轮次信息。仅接收全局状态，以及 id 可核对的终态。
+                            // 常驻流没有轮次信息。用量限空闲时同步当前会话的上下文，不重复结算。
                             if (message.has("result") || message.has("error")) {
                                 if (!message.isNull("id") && active != null && active.accept(message)) {
-                                    emit(raw, active.token);
+                                    emitAccepted(active, message, raw);
                                 }
                             } else {
                                 JSONObject params = message.optJSONObject("params");
                                 JSONObject update = params == null ? null : params.optJSONObject("update");
                                 String type = update == null ? "" : update.optString("sessionUpdate");
                                 if ("available_commands_update".equals(type)
-                                        || "config_option_update".equals(type)) emit(raw, null);
+                                        || "config_option_update".equals(type)
+                                        || idleUsage(params, sessionId, active == null && stopping == null)) emit(raw, null);
                             }
                         }
                     }
@@ -335,6 +438,7 @@ public final class WbAcpClient {
         if (!sid.equals(sessionId)) {
             abort();
             buffer.clear();
+            sessionPrompted = false;
         }
         sessionId = sid;
         ready = true;
@@ -522,13 +626,14 @@ public final class WbAcpClient {
         }
         if (!ready || sessionId == null) throw new IllegalStateException("会话尚未就绪，请重新连接");
         if (token == null || token.isEmpty()) throw new IllegalStateException("缺少消息编号");
-        if (active != null && !active.finished) throw new IllegalStateException("上一条消息还在处理中");
+        if (stopping != null || (active != null && !active.finished)) throw new IllegalStateException("上一条消息还在处理中");
         Turn turn = new Turn(token, sessionId, nextId());
         if (memoryBlock != null && !memoryBlock.isEmpty() && !PromptParts.isCommand(text) && experiences != null) {
             turn.memoryOwner = owner;
             turn.experiences.putAll(experiences);
         }
         active = turn;
+        publish(turn);
         reader = new Thread(() -> runPrompt(turn, text, extraPartsJson, memoryBlock), "wb-acp-prompt");
         reader.start();
     }
@@ -550,10 +655,14 @@ public final class WbAcpClient {
             // 只限制连续无数据的时间，收到心跳或正文就重新计时。
             c.setReadTimeout(180000);
             synchronized (this) {
-                if (active != turn) return;
+                if (active != turn || turn.finished) return;
                 stream = c;
             }
             try (OutputStream os = c.getOutputStream()) {
+                synchronized (this) {
+                    if (active != turn || turn.finished) return;
+                    sessionPrompted = true;
+                }
                 unsent = false;
                 os.write(body.toString().getBytes(StandardCharsets.UTF_8));
             }
@@ -574,7 +683,7 @@ public final class WbAcpClient {
                     synchronized (this) {
                         if (active != turn || turn.finished) return;
                         if (!turn.accept(message)) continue;
-                        emit(raw, turn.token);
+                        emitAccepted(turn, message, raw);
                         if (turn.finished) return;
                     }
                 }
@@ -587,9 +696,10 @@ public final class WbAcpClient {
             }
         } finally {
             synchronized (this) {
-                if (active == turn) {
+                if (active == turn && stopping != turn) {
                     String interrupted = turn.interrupt(failure);
                     if (interrupted != null) {
+                        if (turn.progress.move(TaskProgress.Stage.FAILED)) publish(turn);
                         if (unsent) interrupted = "{\"wbUnsent\":true," + interrupted.substring(1);
                         emit(interrupted, turn.token);
                     }
@@ -604,13 +714,40 @@ public final class WbAcpClient {
 
     /** session/cancel 只有会话号。必须等网关收到取消请求后，才能在同一会话发下一轮。 */
     public void cancel(String token) throws Exception {
+        cancel(token, false);
+    }
+
+    void cancelFromNotification(String actionId) {
+        try {
+            cancel(actionId, true);
+        } catch (Exception e) {
+            // 失败也通过原事件流送达界面，通知里不显示上游错误详情。
+            Log.w(TAG, "通知停止未确认：" + e.getClass().getSimpleName());
+        }
+    }
+
+    private void cancel(String key, boolean notification) throws Exception {
         final Turn turn;
+        final boolean alreadyStopping;
         synchronized (this) {
-            turn = active;
-            if (turn == null || turn.finished || !turn.token.equals(token)) return;
-            turn.finished = true;
+            alreadyStopping = stopping != null;
+            turn = alreadyStopping ? stopping : active;
+            if (turn == null || !turn.matchesStop(key, notification)) return;
+            if (!alreadyStopping) {
+                if (turn.finished) return;
+                stopping = turn;
+                turn.finished = true;
+                turn.progress.move(TaskProgress.Stage.STOPPING);
+                publish(turn);
+            }
+        }
+        if (alreadyStopping) {
+            // 通知栏和应用内同时按下停止，只有首个请求访问网关。
+            if (!notification) turn.cancellation.get();
+            return;
         }
         HttpURLConnection c = null;
+        boolean confirmed = false;
         try {
             JSONObject body = new JSONObject().put("jsonrpc", "2.0").put("method", "session/cancel")
                     .put("params", new JSONObject().put("sessionId", turn.session));
@@ -622,15 +759,26 @@ public final class WbAcpClient {
             }
             int status = c.getResponseCode();
             if (status < 200 || status >= 300) throw new IllegalStateException("停止未确认（HTTP " + status + "）");
+            confirmed = true;
         } finally {
             synchronized (this) {
-                if (active == turn) abort();
+                stopping = null;
+                if (confirmed) turn.cancellation.complete(null);
+                else turn.cancellation.completeExceptionally(new IllegalStateException("停止未确认"));
+                if (active == turn) {
+                    turn.progress.move(confirmed ? TaskProgress.Stage.STOPPED : TaskProgress.Stage.FAILED);
+                    publish(turn);
+                    // 原界面已清空本地 turn，会忽略终态；停止期间重建的界面仍需收到。
+                    emit(turn.stopEvent(confirmed), turn.token);
+                    abort();
+                }
             }
             if (c != null) c.disconnect();
         }
     }
 
     private synchronized void abort() {
+        if (active != null && !active.progress.stage().terminal()) main.post(() -> KeepAlive.onProgress(null));
         active = null;
         Thread r = reader;
         reader = null;
@@ -643,13 +791,18 @@ public final class WbAcpClient {
     /** 在桥接工作线程等待上游 HTTP 确认，失败交给界面处理。 */
     public void replyToTurn(String token, Object id, JSONObject result) throws Exception {
         final String cid;
+        final Turn turn;
         synchronized (this) {
             if (active == null || active.finished || !active.token.equals(token)) {
                 throw new IllegalStateException("这条授权请求已结束");
             }
             cid = connectionId;
+            turn = active;
         }
         reply(cid, id, result);
+        synchronized (this) {
+            if (active == turn && !turn.finished && turn.progress.resolved(id, null)) publish(turn);
+        }
     }
 
     private void reply(String cid, Object id, JSONObject result) throws Exception {
@@ -668,6 +821,23 @@ public final class WbAcpClient {
 
     /** 给提问 / interruption 答题用的通用调用 */
     public JSONObject call(String method, JSONObject params) throws Exception {
+        if ("_codebuddy.ai/resolveInterruption".equals(method)) {
+            final Turn turn;
+            final String cid;
+            synchronized (this) {
+                turn = active;
+                String sid = params.optString("sessionId", "");
+                if (turn == null || turn.finished || (!sid.isEmpty() && !turn.session.equals(sid))) {
+                    throw new IllegalStateException("这条请求已结束");
+                }
+                cid = connectionId;
+            }
+            JSONObject response = rpc(method, params, cid);
+            synchronized (this) {
+                if (active == turn && !turn.finished && turn.progress.resolved(null, params)) publish(turn);
+            }
+            return response;
+        }
         if (!"session/resume".equals(method)) return rpc(method, params);
         String sid = params.optString("sessionId", "");
         if (sid.isEmpty()) throw new IllegalArgumentException("缺少会话编号");
@@ -980,6 +1150,7 @@ public final class WbAcpClient {
         abort();
         connectionId = null;
         sessionId = null;
+        sessionPrompted = false;
         ready = false;
         modelsJson = null;
         configOptionsJson = null;

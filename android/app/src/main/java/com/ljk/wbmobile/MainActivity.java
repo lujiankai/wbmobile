@@ -83,6 +83,18 @@ public class MainActivity extends FlutterActivity {
         }
     }
 
+    @Override
+    protected void onStart() {
+        super.onStart();
+        KeepAlive.setChatVisible(true);
+    }
+
+    @Override
+    protected void onStop() {
+        KeepAlive.setChatVisible(false);
+        super.onStop();
+    }
+
     /** 初次启动和手动重试共用。保留网关与会话数据，只有第一次成功时申请权限。 */
     private boolean startServices(LocalServer gateway) {
         if (!gateway.isRunning()) return false;
@@ -528,6 +540,9 @@ public class MainActivity extends FlutterActivity {
                 }, "wb-acp-reply").start();
                 return;
             }
+            case "acpStoppedReplies":
+                result.success(acp.stoppedReplyKeys(call.argument("sessionId")));
+                return;
             case "acpSeq":
                 result.success(acp.lastSeq());
                 return;
@@ -555,9 +570,7 @@ public class MainActivity extends FlutterActivity {
         Map<String, Object> m = new HashMap<>();
         m.put("port", LocalServer.currentPort());
         m.put("version", versionName());
-        m.put("acpSession", WbAcpClient.get().getSessionId());
-        m.put("acpReady", WbAcpClient.get().isReady());
-        m.put("acpSeq", WbAcpClient.get().lastSeq());
+        WbAcpClient.get().writeEnvironment(m);
         return m;
     }
 
@@ -683,6 +696,8 @@ public class MainActivity extends FlutterActivity {
 
     @Override
     protected void onDestroy() {
+        events = null;
+        WbAcpClient.get().clearSink(sink);
         // ★ 故意不关本地服务：twoyi 等客户端在别的 App 里跑，
         //   本 App 退到后台、Activity 被系统回收时，客户端还得能连上 127.0.0.1。
         //   服务随进程存活（KeepAlive 前台服务保活进程），进程真没了自然会回收。

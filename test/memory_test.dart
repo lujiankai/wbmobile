@@ -140,8 +140,15 @@ void main() {
     d.removeItem('a');
     expect(d.excluded.contains('a'), isTrue);
     expect(d.selection!.items.map((e) => e.id).toList(), ['b']);
+    expect(d.selection!.block, isEmpty);
+    expect(d.selection!.totalTokens, 0, reason: '单条费用之和不含整个注入块的说明');
+    expect(d.accept(s), isFalse, reason: '迟到的估算不能覆盖刚修改的预览');
+    final refreshed = _sel(inputVersion: d.inputVersion, items: [s.items.last], totalTokens: 48);
+    expect(d.accept(refreshed), isTrue);
+    expect(d.selection!.totalTokens, 48);
 
     d.inputChanged(); // 用户继续打字
+    expect(d.selection, isNull);
     expect(d.excluded.contains('a'), isTrue, reason: 'excluded 必须留着，刷新时带上');
     expect(d.accept(s), isFalse, reason: '旧版本的预览作废');
     d.inputChanged(); // 模拟用户想把 a 加回来也不行：只能刷新后由原生按 excluded 重新选

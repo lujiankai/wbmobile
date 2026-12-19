@@ -3,6 +3,13 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+/// 实时事件、历史回放和旧引擎的 ID 字段位置不同。
+String acpId(Map update, String key) {
+  final meta = update['_meta'];
+  final data = meta is Map ? meta : const {};
+  return (update[key] ?? data['codebuddy.ai/$key'] ?? data['codebuddy.ai.$key'] ?? '').toString();
+}
+
 /// 一条事件。Java 侧把 SSE 的 data 行原样转过来，这里只做分类，不解释业务。
 class WbEvent {
   WbEvent(this.seq, this.raw);
@@ -84,7 +91,8 @@ class WbAcp {
   int get lastSeq => _lastSeq;
 
   /// 连引擎 + 建会话。已连过就直接复用（Java 侧持有连接）。
-  Future<void> connect() => _connecting ??= _connect(false).whenComplete(() {
+  Future<void> connect({void Function(Map)? onRestore}) =>
+      _connecting ??= _connect(false, onRestore: onRestore).whenComplete(() {
     _connecting = null;
   });
 
@@ -103,12 +111,17 @@ class WbAcp {
     }));
   }
 
-  Future<void> _connect(bool force) async {
-    _listen();
+  Future<void> _connect(bool force, {void Function(Map)? onRestore}) async {
     final env = await _m.invokeMethod<Map>('env') ?? const {};
     final existing = (env['acpSession'] ?? sessionId ?? '').toString();
     if (!force && existing.isNotEmpty && env['acpReady'] == true) {
+      final firstBind = sessionId == null;
       sessionId = existing;
+      if (firstBind && onRestore != null) {
+        final token = env['acpTurn'];
+        if (token is String && token.isNotEmpty) _turn = token;
+        onRestore(env);
+      }
     } else {
       _turn = null;
       if (existing.isNotEmpty) sessionId = existing;
@@ -120,30 +133,54 @@ class WbAcp {
         await attachSession(existing);
       }
     }
-    await _m.invokeMethod<int>('acpReplay', {'from': _lastSeq});
+    // Replayed and live events can interleave while a new Activity is binding.
+    // Do not advance the sequence past an earlier, unanswered permission request.
+    final batch = _replaying = <Map>[];
+    _listen();
+    try {
+      await _m.invokeMethod<int>('acpReplay', {'from': _lastSeq});
+    } finally {
+      _replaying = null;
+      batch.sort((a, b) => _seq(a).compareTo(_seq(b)));
+      for (final event in batch) {
+        _receive(event);
+      }
+    }
+  }
+
+  List<Map>? _replaying;
+  static int _seq(Map data) => (data['seq'] as num?)?.toInt() ?? 0;
+
+  void _receive(Map d) {
+    final seq = _seq(d);
+    final raw = d['raw'];
+    if (raw is! String) return;
+    if (seq > 0 && seq <= _lastSeq) return; // 重连补发时的去重
+    if (seq > 0) _lastSeq = seq;
+    final turn = d['turn'];
+    if (turn != null && turn != _turn) return;
+    final event = WbEvent(seq, raw);
+    if (event.sessionId.isNotEmpty &&
+        sessionId != null &&
+        event.sessionId != sessionId) {
+      return;
+    }
+    if (event.isTurnResult || event.isTransportError) {
+      if (turn == null) return;
+      _turn = null;
+    }
+    _events.add(event);
   }
 
   void _listen() {
     _sub ??= _e.receiveBroadcastStream().listen((dynamic d) {
       if (d is! Map) return;
-      final seq = (d['seq'] as num?)?.toInt() ?? 0;
-      final raw = d['raw'];
-      if (raw is! String) return;
-      if (seq > 0 && seq <= _lastSeq) return; // 重连补发时的去重
-      if (seq > 0) _lastSeq = seq;
-      final turn = d['turn'];
-      if (turn != null && turn != _turn) return;
-      final event = WbEvent(seq, raw);
-      if (event.sessionId.isNotEmpty &&
-          sessionId != null &&
-          event.sessionId != sessionId) {
-        return;
+      final batch = _replaying;
+      if (batch != null) {
+        batch.add(d);
+      } else {
+        _receive(d);
       }
-      if (event.isTurnResult || event.isTransportError) {
-        if (turn == null) return;
-        _turn = null;
-      }
-      _events.add(event);
     }, onError: (Object e) {
       _turn = null;
       _events.addError(e);
@@ -187,6 +224,18 @@ class WbAcp {
     _turn = null;
     sessionId = sid;
     return sid;
+  }
+
+  /// 仅补上引擎没有回放的本地停止状态。找不到记录时仍可正常读历史。
+  Future<Set<String>> stoppedReplies(String id) async {
+    try {
+      final ids = await _m.invokeListMethod<String>('acpStoppedReplies', {'sessionId': id});
+      return ids?.toSet() ?? const {};
+    } on MissingPluginException {
+      return const {};
+    } on PlatformException {
+      return const {};
+    }
   }
 
   /// 当前会话可用的模型（session/new 时引擎给的），没建会话时为空

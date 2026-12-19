@@ -152,7 +152,7 @@
     <p class="eyebrow">WorkBuddy 手机版</p>
     <h1>完整使用指导</h1>
     <p class="sub">把 WorkBuddy 装进手机之后，从登录、对话到扩展能力（技能、记忆、无线调试、虚拟屏、飞书连接器），这一份文档讲清楚每一步怎么走。</p>
-    <span class="ver">WB 手机版 2.0.0-alpha76</span>
+    <span class="ver">WB 手机版 2.0.0-alpha77</span>
   </div>
 </header>
 
@@ -253,10 +253,10 @@
 <span class="c">│</span>   AI：▸已思考 · 240 字                     <span class="c">（左对齐卡片）</span>
 <span class="c">│</span>      ▸已完成 · 3 次工具调用                <span class="c">（可展开）</span>
 <span class="c">│</span>      正文内容……                          <span class="c">（富文本）</span>
-<span class="c">│</span>      12 秒 · 3 步 · 0.42 积分 · 上下文 12%  <span class="c">（脚注）</span>
+<span class="c">│</span>      12 秒 · 3 步 · 本轮 0.42 积分 · 上下文 12%  <span class="c">（脚注）</span>
 <span class="c">├──────────────────────────────────────────────┤</span>
 <span class="c">│</span> 📎 [发消息，或 / 调用命令            ]  ↑  <span class="c">← 输入区</span>
-<span class="c">│</span>    ✨ 模型名 x0.29  [每次询问]   本次 1.2 积分 <span class="c">← 状态条</span>
+<span class="c">│</span>    ✨ 模型名 x0.29  [每次询问]   会话累计 1.2 积分 <span class="c">← 状态条</span>
 <span class="c">└──────────────────────────────────────────────┘</pre>
 
   <h3>顶栏</h3>
@@ -278,14 +278,18 @@
       </tbody>
     </table>
   </div>
-  <p>右边的<strong>「停止」</strong>可以随时中断这一轮，中断后气泡显示「_已停止_」。</p>
+  <p>点「停止」可中断本轮。已经输出的文字会保留，对话和轨迹都会标记「已停止」。</p>
+
+  <h3>Android 任务通知</h3>
+  <p>允许系统通知后，下拉通知栏能看到当前阶段、用时和已调用工具的次数。引擎上报的上下文占用达到 70% 时，进度和结果通知也会显示占用比例。点「停止本轮」可以直接中断当前任务。已执行的操作不会随之撤销。</p>
+  <p>应用在后台时，任务完成、失败、需要授权或等待你回答都会发出提醒。点提醒返回应用查看结果或作出选择。通知只显示状态，不展示消息正文或工具参数。可以在系统通知设置中分别管理「后台运行和任务进度」「授权和提问」「任务结果」。</p>
 
   <h3>输入区</h3>
   <ul>
     <li><strong>📎 回形针</strong> —— 选文件加附件，加完显示在输入框上方，可单个删除</li>
     <li><strong>输入框</strong> —— 占位提示「发消息，或 / 调用命令」，最多 5 行</li>
     <li><strong>右侧圆按钮</strong> —— 空闲时是 ↑ 发送，运行中是 ■ 停止</li>
-    <li><strong>状态条</strong> —— 左边是模型胶囊（点它换模型），中间是权限模式徽章（点它调权限），右边是本轮消耗的积分</li>
+    <li><strong>状态条</strong> —— 左边是模型胶囊（点它换模型），中间是权限模式徽章（点它调权限），右边是本次打开应用以来，当前会话累计消耗的积分。单轮消耗见回复下方的「本轮」</li>
   </ul>
 
   <div class="box info">
@@ -333,15 +337,15 @@
   <p>机器人回复是一张卡片，自上而下：</p>
   <ol>
     <li><strong>「已思考 · N 字」</strong> —— 展开可看 AI 的思考过程</li>
-    <li><strong>「已完成 · N 次工具调用」</strong> —— 展开列出调用了哪些工具；若有失败会显示「N 次工具调用 · M 个失败」</li>
+    <li><strong>「N 次工具调用」</strong> —— 展开可看每个工具的执行状态。只有全部成功时才显示「已完成」</li>
     <li><strong>正文</strong> —— 富文本渲染：标题、列表、代码块、表格都能正常排版</li>
-    <li><strong>脚注</strong> —— <code>X 秒 · N 步 · M 积分 · 上下文 P%</code></li>
+    <li><strong>脚注</strong> —— <code>X 秒 · N 步 · 本轮 M 积分 · 上下文 P%</code></li>
   </ol>
   <p>正文超过 400 字会自动折叠成「回答 · N 字」，点一下展开。</p>
 
   <div class="box info">
     <span class="t">上下文百分比</span>
-    脚注里的「上下文 P%」是这轮对话占用了多少上下文额度。接近 100% 时对话会变慢变笨，这时用侧边栏的 <a href="#s7">「压缩上下文」</a> 清一清。
+    脚注显示引擎最近上报的上下文占用比例。达到 70% 时，顶部会出现可收起的轻提示。达到 90% 时，可在本轮结束后点「压缩上下文」或「新建对话」。即使收起了 70% 的提示，到 90% 仍会提醒。
   </div>
 
   <h3>斜杠命令</h3>
@@ -449,7 +453,7 @@
     <li><span class="mk">连接器</span><span class="md">接入飞书，让 AI 直接读写飞书</span></li>
     <li><span class="mk">虚拟屏</span><span class="md">在手机上开一块虚拟屏幕并在里面操作应用</span></li>
     <li><span class="mk">可用命令</span><span class="md">列出引擎支持的全部命令与技能，点一下直接执行</span></li>
-    <li><span class="mk">压缩上下文</span><span class="md">一键清理对话占用的上下文额度</span></li>
+    <li><span class="mk">压缩上下文</span><span class="md">让引擎归纳较早的对话，释放部分上下文空间</span></li>
     <li><span class="mk">用量统计</span><span class="md">积分消耗统计（面板标题为「积分用量」）</span></li>
     <li><span class="mk">外观</span><span class="md">主题色与明暗模式</span></li>
     <li><span class="mk">运行环境</span><span class="md">特权通道、引擎状态、Shizuku、系统权限</span></li>
@@ -458,7 +462,7 @@
   </ul>
 
   <h3>压缩上下文</h3>
-  <p>点一下就给引擎发 <code>/compact</code>，没有二次确认。上下文快满时用它。</p>
+  <p>点一下就给引擎发 <code>/compact</code>，输入框里的草稿和附件会保留。只有确认压缩成功后，才会恢复记忆注入额度。新建对话时，草稿留在原会话。</p>
 
   <h3>用量统计</h3>
   <p>三个数字卡：<strong>今日 / 近 7 天 / 总计</strong>，下面「按模型」列出每个模型消耗了多少轮多少积分，「最近」列出最近 20 条流水。</p>
@@ -521,7 +525,7 @@
   <ul>
     <li><strong>引用预览条</strong> —— 打字后输入框上方出现「将引用 N 条 · 预计 X token」。点开可以看每条记忆的内容、预计 token、命中原因；可以移除单条、切换项目，或点「本次不追加、不学习」。</li>
     <li><strong>没有命中时</strong> —— 预览条会显示「未引用记忆 · 点此跳过学习」；直接发送不会追加记忆，仍可能生成待确认候选。</li>
-    <li><strong>发送后的引用记录</strong> —— 你发出的气泡下方显示「引用记忆 N 条 · 预计 X token」，点一下可查看本轮实际发送了哪些记忆。</li>
+    <li><strong>发送后的引用记录</strong> —— 你发出的气泡下方显示「引用记忆 N 条 · 预计 X token」，点一下可查看本轮实际发送了哪些记忆。总量包含记忆说明和格式，单条估算只计对应条目。</li>
     <li><strong>斜杠命令</strong> —— 以 <code>/</code> 开头的命令不引用记忆，也不触发学习。</li>
     <li><strong>临时不用</strong> —— 预览条里点「本次不追加、不学习」，本轮就不追加记忆、也不学习；发送前想恢复，点输入框上方的「本轮不追加、不学习 · 点此恢复」。</li>
     <li><strong>说「不要记住」/「本轮无痕」</strong> —— 本轮不追加记忆、也不产生候选。</li>
@@ -828,7 +832,7 @@
   <ul>
     <li><strong>访问网络</strong> —— 安装时自动授予</li>
     <li><strong>外部存储</strong> —— 要能写 /sdcard 得开「所有文件访问」，点按钮跳系统设置</li>
-    <li><strong>通知</strong> —— 用于保活服务和通知栏配对码</li>
+    <li><strong>通知</strong> —— 用于后台任务进度、完成或失败提醒、授权与提问提醒，以及通知栏配对码</li>
   </ul>
   <div class="box info">
     <span class="t">Android 13 起普通存储权限不再弹窗</span>
@@ -951,7 +955,7 @@
 </section>
 
 <footer>
-  WorkBuddy 手机版 2.0.0-alpha76 · 完整使用指导<br>
+  WorkBuddy 手机版 2.0.0-alpha77 · 完整使用指导<br>
   文档随包版本更新 · 2026-12-18
 </footer>
 

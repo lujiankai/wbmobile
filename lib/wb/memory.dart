@@ -79,6 +79,20 @@ class MemApi {
   static Future<Map<String, dynamic>> sessionProject({required String sessionId, required String owner}) =>
       call('sessionProject', {'sessionId': sessionId, 'owner': owner});
 
+  /// 记忆中心能展示多个项目，也可以在未连接会话时打开。查名称不触碰会话绑定。
+  static Future<Map<String, String>> projects(String owner) async {
+    final result = await call('projects', {'owner': owner});
+    final items = result['items'];
+    if (items is! List) throw const FormatException('项目列表响应异常');
+    final names = <String, String>{};
+    for (final p in items.whereType<Map>()) {
+      final id = (p['id'] ?? '').toString();
+      final name = (p['name'] ?? '').toString().trim();
+      if (id.isNotEmpty && name.isNotEmpty) names[id] = name;
+    }
+    return names;
+  }
+
   static Future<Map<String, dynamic>> setProject({
     required String sessionId,
     required String owner,
@@ -258,7 +272,7 @@ class MemSelection {
         ownerId: ownerId,
         projectId: projectId,
         items: items.where((e) => e.id != id).toList(),
-        totalTokens: items.where((e) => e.id != id).fold<int>(0, (sum, item) => sum + item.tokens),
+        totalTokens: 0, // 总量还包含包装和说明，等原生重新估算。
         block: '', // 旧块包含已移除的内容，等原生重新组装。
         remaining: remaining,
         gen: gen,

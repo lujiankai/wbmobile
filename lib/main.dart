@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'wb/acp.dart';
 import 'wb/chat_input.dart';
+import 'wb/context_usage.dart';
 import 'wb/md.dart';
 import 'wb/memory.dart';
 import 'wb/memory_ui.dart';
@@ -133,6 +134,27 @@ class Tool {
   String name;
   bool done;
   bool failed;
+  bool stopped = false;
+
+  void update(Map data) {
+    if (data['title'] != null) name = data['title'].toString();
+    final status = data['status']?.toString().toLowerCase();
+    if (status == 'completed' || status == 'failed' ||
+        status == 'cancelled' || status == 'canceled') {
+      done = true;
+      failed = status == 'failed';
+      stopped = status == 'cancelled' || status == 'canceled';
+    }
+  }
+
+  String state(Msg m) {
+    if (failed) return '失败';
+    if (stopped || (!done && m.stopped)) return '已停止';
+    if (done) return '已完成';
+    return m.streaming ? '执行中' : '未完成';
+  }
+
+  Color get color => failed ? Wb.err : stopped ? Wb.dim : done ? Wb.ok : Wb.warn;
 }
 
 class Msg {
@@ -147,20 +169,31 @@ class Msg {
   DateTime? t0;
   /// 本轮消耗积分（引擎 usage_update 的 _meta['codebuddy.ai/requestCredits']）
   double? credits;
-  /// 上下文用量（token）与窗口大小，用于"上下文 37%"这种提示
-  int used = 0;
-  int size = 0;
+  int? percent;
+  bool stopped = false;
+  bool replayed = false;
   /// 思考内容是否展开（折叠时只显示一行摘要）
   bool thoughtsOpen = false;
   /// 这一轮是命令（引擎本地执行，通常不产生回复文本）
   bool isCmd = false;
-  /// 这一轮是引擎压缩上下文的摘要（`<cb_summary>`…）—— 给模型看的，不给用户看
-  bool isSummary = false;
+  final compact = CompactTracker();
+  bool manualCompact = false;
+  bool get isSummary => compact.succeeded && text.isEmpty && !stopped && !failed;
   /// 正文回答是否展开（流式时始终展开，长回答可折叠）
   bool bodyOpen = true;
   /// 这一轮注入时引用的记忆（摘要 / 预计 token / 命中原因），消息气泡下方的小条用
   List<MemPick> memoryRefs = const [];
-  bool get streaming => role == 'bot' && ms == 0;
+  int memoryTokens = 0;
+  bool get streaming => role == 'bot' && !replayed && ms == 0;
+
+  Tool addTool(Map update) {
+    final id = (update['toolCallId'] ?? '').toString();
+    final existing = id.isEmpty ? null : tools.where((x) => x.id == id).firstOrNull;
+    final tool = existing ?? Tool(id: id, name: (update['kind'] ?? '工具').toString());
+    tool.update(update);
+    if (existing == null) tools.add(tool);
+    return tool;
+  }
 }
 
 /// 从 usage_update 的 _meta 里取本轮积分。
@@ -311,6 +344,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       !_switching && !_sessionDeleted && (_bus.sessionId?.isNotEmpty ?? false);
   final _drafts = <String, ChatDraft>{};
   final _costs = <String, double>{};
+  final _contexts = <String, ContextUsage>{};
   ChatDraft? _inFlight;
   final _failedDrafts = <String, ChatDraft>{};
   ChatDraft get _draft => ChatDraft(_input.text, _attach,
@@ -470,10 +504,33 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (mounted) setState(() => _env = {..._env, ...live});
       } catch (_) {}
       if (!mounted) return;
+      var restoreHistory = false;
       if (reconnect || _bus.sessionId != null) {
         await _bus.reconnect();
       } else {
-        await _bus.connect();
+        await _bus.connect(onRestore: (state) {
+          if (!mounted) return;
+          final token = state['acpTurn'];
+          if (token is! String || token.isEmpty) {
+            restoreHistory = state['acpLastCompleted'] == true;
+            return;
+          }
+          // The foreground service survived Android recreating this page.
+          // Bind before replay. Already answered requests must not pop up again.
+          final answered = state['acpAnswered'];
+          if (answered is List) _permissionIds.addAll(answered.whereType<String>());
+          _lastToolCallId = (state['acpLastToolId'] ?? '').toString();
+          final started = state['acpStartedAt'];
+          final bot = Msg(role: 'bot')
+            ..t0 = started is int && started > 0
+                ? DateTime.fromMillisecondsSinceEpoch(started) : DateTime.now();
+          setState(() {
+            _stopping = state['acpStopping'] == true;
+            _msgs.add(bot);
+            _active = bot;
+            _busy = true;
+          });
+        });
       }
       if (_bus.sessionId?.isNotEmpty != true) throw Exception('没有连接到会话，请重试');
       await _loadModels();
@@ -482,6 +539,23 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       await _loadMemPrefs();
       await _refreshOwner();
       await _loadMemSession();
+      if (mounted && restoreHistory && !_scopeConflict && _ownerId != null && _msgs.isEmpty) {
+        final id = _bus.sessionId!;
+        try {
+          final owner = _ownerId;
+          final check = await MemApi.call('checkSession', {'owner': owner, 'sessionId': id});
+          if (!mounted || owner != _ownerId || check['ok'] != true) return;
+          final (messages, percent) = await _history(rest, id);
+          if (mounted && _bus.sessionId == id && _msgs.isEmpty) {
+            setState(() {
+              _msgs.addAll(messages);
+              if (percent != null) _contexts.putIfAbsent(id, ContextUsage.new).report(percent);
+            });
+          }
+        } catch (_) {
+          _notice('未能恢复上一轮内容，可从会话列表重新打开');
+        }
+      }
       if (mounted) _toBottom();
     } catch (e) {
       if (!mounted) return;
@@ -490,6 +564,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         setState(() {
           _needLogin = true;
           _ownerId = null;
+          _contexts.clear();
           _mem.reset();
           _recentLearn.clear();
           _lastTurnInfo = null;
@@ -566,7 +641,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
     // 上次选过的模型：引擎新会话的默认值不一定还是它，主动切回去
     final saved = await kvGet('model.id');
-    if (saved != null &&
+    if (!_busy && saved != null &&
         saved.isNotEmpty &&
         saved != _modelId &&
         _models.any((x) => (x['modelId'] ?? '').toString() == saved)) {
@@ -635,15 +710,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
-  /// 引擎推送来的可用命令里找某个名字
-  Map<String, dynamic>? _command(String name) {
-    final n = name.startsWith('/') ? name.substring(1) : name;
-    for (final c in _commands) {
-      if ((c['name'] ?? '') == n) return c;
-    }
-    return null;
-  }
-
   /// 执行一个引擎命令（/compact、/clear 之类）。
   ///
   /// available_commands_update 推来的 name **不带斜杠**（引擎把前导 "/" 去掉了），
@@ -656,16 +722,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /// 压缩上下文：引擎识别 /compact 这条命令
   Future<void> _compactContext() async {
-    // 引擎推来的命令清单里有没有 compact：没有的话提示语要说准，
-    // 别让人以为没生效（其实是引擎还没推送清单，但 /compact 本身是内置的）
-    final known = _command('compact') != null;
-    if (!await _runCommand('compact')) return;
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(known
-              ? '已发送 /compact，引擎正在压缩上下文'
-              : '已发送 /compact（引擎还没把它列进命令清单，但 /compact 是内置命令）')));
-    }
+    await _runCommand('compact');
   }
 
   Future<void> _loadUsage() async {
@@ -862,6 +919,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (!mounted || rest != _rest) return;
     if (owner != _ownerId) {
       setState(() {
+        if (_ownerId != null) _contexts.clear();
         _ownerId = owner;
         _recentLearn.clear();
         _lastTurnInfo = null;
@@ -1187,7 +1245,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('随会话保留：以下内容作为本条消息的一部分进入会话历史，压缩前一直有效。',
+              Text('本轮预计 ${m.memoryTokens} token，含记忆说明和格式。各条下方仅估算正文。'
+                  '引用内容随消息保留在会话历史中。',
                     style: TextStyle(color: Wb.dim, fontSize: 10.5, height: 1.4)),
                 const SizedBox(height: 8),
                 for (final it in items)
@@ -1248,6 +1307,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // 任何一项在异步过程中变了 → 放弃注入（并回滚刚写的记录），绝不把旧范围的记忆带出去。
     String memBlock = '';
     var memPicks = const <MemPick>[];
+    var memTokens = 0;
     final sid0 = _bus.sessionId;
     final owner0 = _ownerId;
     final project0 = _projectId;
@@ -1309,7 +1369,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             }
             memBlock = (r['block'] ?? '').toString();
             if (memBlock.isNotEmpty) {
-              final byId = {for (final it in sel.items) it.id: it};
+            memTokens = (r['totalTokens'] as num?)?.toInt() ?? sel.totalTokens;
+            final byId = {for (final it in sel.items) it.id: it};
               memPicks = [
                 for (final e in ((r['items'] as List?) ?? const []).whereType<Map>())
                   if (byId[e['id']]?.revision == e['revision'] && byId.containsKey(e['id']))
@@ -1330,7 +1391,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             // 原生队列会先处理已提交的写入，再退回同一轮的预留。
             unawaited(refund());
             memBlock = '';
-            memPicks = const [];
+          memPicks = const [];
+          memTokens = 0;
             if (!valid()) return false;
             _notice('记忆服务暂不可用，本轮不追加记忆');
           }
@@ -1357,11 +1419,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     _lastTurnInfo = null;
 
-    final bot = Msg(role: 'bot')..t0 = DateTime.now()..isCmd = command;
+    final bot = Msg(role: 'bot')
+      ..t0 = DateTime.now()
+      ..isCmd = command
+      ..manualCompact = text == '/compact' || text.startsWith('/compact ');
     setState(() {
       _msgs.add(Msg(role: 'user', text: text)
         ..fileNames = draft.files.map((a) => a.name).toList()
-        ..memoryRefs = memPicks);
+        ..memoryRefs = memPicks
+        ..memoryTokens = memTokens);
       _msgs.add(bot);
       _active = bot;
       _busy = true;
@@ -1485,9 +1551,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() => _loadDraft(failed));
   }
 
-  Future<List<Msg>> _history(WbRest rest, String id) async {
+  Future<(List<Msg>, int?)> _history(WbRest rest, String id) async {
+    final stopped = await _bus.stoppedReplies(id);
     try {
-      return _msgsFromReplay(await rest.replay(id).timeout(const Duration(seconds: 15)));
+      final events = await rest.replay(id).timeout(const Duration(seconds: 15));
+      return _msgsFromReplay(events, stopped);
     } catch (_) {
       final h = await rest.history(id).timeout(const Duration(seconds: 15));
       final out = <Msg>[];
@@ -1495,9 +1563,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         final ui = cleanUserText((m['userInput'] ?? '').toString());
         final fr = (m['finalReply'] ?? '').toString();
         if (ui.isNotEmpty) out.add(Msg(role: 'user', text: ui));
-        if (fr.isNotEmpty) out.add(Msg(role: 'bot', text: fr)..ms = 1);
+        if (fr.isNotEmpty) {
+          final request = acpId(m, 'requestId');
+          out.add(Msg(role: 'bot', text: fr)
+            ..replayed = true
+            ..stopped = stopped.contains('r:$request') ||
+                m['stopReason'] == 'cancelled' || m['stopReason'] == 'canceled');
+        }
       }
-      return out;
+      return (out, null);
     }
   }
 
@@ -1505,6 +1579,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _drafts.remove(id);
     _failedDrafts.remove(id);
     _costs.remove(id);
+    _contexts.remove(id);
     if (id != _bus.sessionId || !mounted) return;
     setState(() {
       _sessionDeleted = true;
@@ -1531,7 +1606,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           return;
         }
       }
-      final out = id == null ? <Msg>[] : await _history(rest, id);
+      final (out, percent) = id == null ? (<Msg>[], null) : await _history(rest, id);
       if (!mounted) return;
       if (id == null) {
         await _bus.startNew();
@@ -1549,6 +1624,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _sessionDeleted = false;
         _err = null;
         _msgs..clear()..addAll(out);
+        if (id == null) _contexts.remove(next);
+        if (percent != null) {
+          _contexts.putIfAbsent(next, ContextUsage.new).report(percent);
+        }
         _loadDraft(_drafts.remove(next));
         _sessionCredits = _costs.remove(next) ?? 0;
         _lastToolCallId = '';
@@ -1589,7 +1668,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   ///      混在一条里显示就会出现一大段 XML。
   ///   2) 引擎压缩时还会把历史转成 `<previous_*>` 块塞进正文，显示前要剥掉。
   ///   3) 纯摘要的消息整条不显示（那是给模型看的，不是给用户看的）。
-  List<Msg> _msgsFromReplay(List<Map<String, dynamic>> evs) {
+  (List<Msg>, int?) _msgsFromReplay(List<Map<String, dynamic>> evs, Set<String> stopped) {
+    final lastReplies = <String, Msg>{};
+    Msg? lastReply;
+    int? percent;
+    final tools = <String, Tool>{};
+    final compact = CompactTracker();
     final out = <Msg>[];
     final byId = <String, Msg>{};
 
@@ -1599,7 +1683,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final key = '$role#$id';
       final hit = byId[key];
       if (hit != null) return hit;
-      final m = Msg(role: role);
+      final m = Msg(role: role)..replayed = true;
       byId[key] = m;
       out.add(m);
       return m;
@@ -1608,12 +1692,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     for (final e in evs) {
       final u = (e['update'] as Map?)?.cast<String, dynamic>() ?? const {};
       final t = (u['sessionUpdate'] ?? '').toString();
-      final c = u['content'];
-      final txt = (c is Map ? c['text'] : c)?.toString() ?? '';
-      final mid = u['messageId'];
+      final txt = chunkText(u['content']);
+      final mid = acpId(u, 'messageId');
 
-      if (t == 'user_message_chunk') {
+      if (t == 'usage_update') {
+        percent = contextPercent(u) ?? percent;
+      } else if (t == 'user_message_chunk') {
         if (txt.trim().isEmpty) continue;
+        lastReply = null;
         slot('user', mid).text += txt;
       } else if (t == 'agent_thought_chunk') {
         final m = slot('bot', mid);
@@ -1622,33 +1708,33 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           m.thoughts += (m.thoughts.isEmpty ? '' : '\n\n') + txt;
         }
       } else if (t == 'agent_message_chunk') {
+        final before = compact.confirmed;
+        if (compact.consume(u, txt)) {
+          if (!before && compact.confirmed) percent = 0;
+          continue;
+        }
+        if (txt.isEmpty) continue;
         final m = slot('bot', mid);
-        if (txt.isNotEmpty) m.text += txt;
+        m.text += txt;
+        if (mid.isNotEmpty && stopped.contains('m:$mid')) m.stopped = true;
+        lastReply = m;
+        final request = acpId(u, 'requestId');
+        if (request.isNotEmpty) lastReplies[request] = m;
+      } else if (t == 'session_end' &&
+          (u['stopReason'] == 'cancelled' || u['stopReason'] == 'canceled')) {
+        final request = acpId(u, 'requestId');
+        final reply = request.isEmpty ? lastReply : lastReplies[request];
+        reply?.stopped = true;
       } else if (t == 'tool_call') {
-        final m = slot('bot', mid);
-        final tid = (u['toolCallId'] ?? '').toString();
-        final name = (u['title'] ?? u['kind'] ?? '工具').toString();
-        if (tid.isNotEmpty && m.tools.any((x) => x.id == tid)) {
-          m.tools.firstWhere((x) => x.id == tid).name = name;
-        } else {
-          m.tools.add(
-              Tool(id: tid.isEmpty ? 't${m.tools.length}' : tid, name: name));
-        }
+        final tool = slot('bot', mid).addTool(u);
+        if (tool.id.isNotEmpty) tools[tool.id] = tool;
       } else if (t == 'tool_call_update') {
-        final tid = (u['toolCallId'] ?? '').toString();
-        final st = (u['status'] ?? '').toString().toLowerCase();
-        for (final x in out) {
-          if (x.role != 'bot') continue;
-          for (final t2 in x.tools) {
-            if (t2.id != tid) continue;
-            if (u['title'] != null) t2.name = u['title'].toString();
-            if (st == 'completed' || st == 'failed') {
-              t2.done = true;
-              t2.failed = st == 'failed';
-            }
-          }
-        }
+        tools[u['toolCallId']?.toString()]?.update(u);
       }
+    }
+
+    for (final entry in lastReplies.entries) {
+      if (stopped.contains('r:${entry.key}')) entry.value.stopped = true;
     }
 
     // 收尾：清洗正文，剔除压缩摘要消息
@@ -1670,7 +1756,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         keep.add(m);
       }
     }
-    return keep;
+    return (keep, percent);
   }
 
   /// 兼容旧调用：现在统一走 stripSkillBlock
@@ -1715,11 +1801,22 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           _failedDrafts[_bus.sessionId!] = draft;
         }
       }
-      // 收尾清洗：引擎压缩上下文时塞进来的历史回放块不能显示给用户
-      if (bot.isSummary) {
-        bot.text = '';
-      } else {
-        bot.text = cleanUserText(bot.text);
+      if (unsent && _msgs.length >= 2) {
+        _msgs[_msgs.length - 2].memoryRefs = const [];
+      }
+      bot.stopped = stopped;
+      bot.text = cleanUserText(bot.text);
+      if (error == null && !stopped) {
+        final sid = _bus.sessionId;
+        if (bot.compact.succeeded && sid != null) {
+          // Forget the old snapshot only after a full summary, then use any newer report.
+          _contexts.remove(sid);
+          if (bot.percent != null) {
+            _contexts.putIfAbsent(sid, ContextUsage.new).report(bot.percent!);
+          }
+        } else if (bot.manualCompact && bot.text.isEmpty) {
+          bot.text = bot.compact.cancelled ? '上下文压缩未完成' : '暂未收到压缩结果，请核对上下文用量。';
+        }
       }
       if (error != null) {
         bot.failed = true;
@@ -1733,14 +1830,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
       if (bot.credits != null && bot.credits! > 0) _logUsage(bot.credits!);
       _busy = false;
+      _stopping = false;
       _active = null;
     });
     final succeeded = error == null && !stopped;
     if (succeeded && !bot.isSummary && learn != null) learn();
-    if (succeeded && bot.isSummary && _memEnabled && _ownerId != null) {
+    if (succeeded && bot.compact.succeeded && _memEnabled && _ownerId != null) {
       final sid = _bus.sessionId;
       if (sid != null && sid.isNotEmpty) {
-        // 只有确认压缩成功（收到 <cb_summary> 摘要）才开新上下文代次、恢复可注入额度；
+        // 收到完整摘要后才恢复可注入额度。
         // 光点压缩按钮不算。
         MemApi.compacted(sid, owner: _ownerId).then((_) {
           if (!mounted || sid != _bus.sessionId) return;
@@ -1760,7 +1858,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (steps.isNotEmpty) {
         _lastTurnInfo = {
           'hadTools': true,
-          'toolsOk': bot.tools.every((t) => t.done && !t.failed),
+          'toolsOk': bot.tools.every((t) => t.done && !t.failed && !t.stopped),
           'goal': _activeUserText.length > 200 ? _activeUserText.substring(0, 200) : _activeUserText,
           'steps': steps.length > 8 ? steps.sublist(0, 8) : steps,
         };
@@ -1791,23 +1889,25 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     });
   }
 
+  Future<T?> _showPermissionRoute<T>(ModalRoute<T> route) async {
+    _permissionRoute = route;
+    try {
+      return await Navigator.of(context).push(route);
+    } finally {
+      if (_permissionRoute == route) _permissionRoute = null;
+    }
+  }
+
   Future<String?> _choosePermission(
       String title, Object? details, List<PermissionChoice> choices) async {
     if (choices.isEmpty) return null;
-    try {
-      return await showModalBottomSheet<String>(
-        context: context,
-        backgroundColor: Wb.c0,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (ctx) {
-          _permissionRoute = ModalRoute.of(ctx);
-          return ToolPermissionSheet(title: title, details: details, choices: choices);
-        },
-      );
-    } finally {
-      _permissionRoute = null;
-    }
+    return _showPermissionRoute(ModalBottomSheetRoute<String>(
+      backgroundColor: Wb.c0,
+      isScrollControlled: true,
+      useSafeArea: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      builder: (_) => ToolPermissionSheet(title: title, details: details, choices: choices),
+    ));
   }
 
   void _requestPermission(WbEvent event) {
@@ -1837,8 +1937,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final result = e.json['result'];
       final reason = result is Map ? result['stopReason'] : null;
       final rejected = reason == 'refusal';
-      final err = e.json.containsKey('error') ? e.errorMessage :
-          (rejected ? '引擎未接受本次请求' : null);
+      final err = e.json.containsKey('error') ? e.errorMessage : switch (reason) {
+        'refusal' => '引擎未接受本次请求',
+        'max_tokens' => '回复已达到长度上限',
+        'max_turn_requests' => '已达到本轮请求上限',
+        _ => null,
+      };
       _finishTurn(error: err, stopped: reason == 'cancelled' || reason == 'canceled',
           unsent: rejected && result is Map && result.containsKey('sensitiveInputDecision'));
       return;
@@ -1886,6 +1990,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
 
     final bot = _active;
+    if (t == 'usage_update') {
+      final sid = _bus.sessionId;
+      if (sid == null || (e.sessionId.isNotEmpty && e.sessionId != sid)) return;
+      final percent = contextPercent(u);
+      final credits = bot == null ? null : pickCredits(u['_meta']);
+      if (percent == null && credits == null) return;
+      setState(() {
+        if (percent != null) {
+          _contexts.putIfAbsent(sid, ContextUsage.new).report(percent);
+          bot?.percent = percent;
+        }
+        if (bot != null && credits != null) {
+          _sessionCredits += credits - (bot.credits ?? 0);
+          bot.credits = credits;
+        }
+      });
+      return;
+    }
     if (bot == null) return; // 没有进行中的一轮，历史事件丢弃
 
     // ★ 权限请求：引擎用 interruption_request 通知（不是 ACP 的 session/request_permission）。
@@ -1904,6 +2026,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // 引擎要人回答问题：藏在 session_info_update 的 _meta 里，不回就超时
     if (t == 'session_info_update') {
       final meta = u['_meta'];
+      bot.compact.onInfo(meta);
       final ir = meta is Map ? meta['codebuddy.ai/interruptionRequest'] : null;
       if (ir is Map && (ir['toolName'] ?? '') == 'AskUserQuestion') {
         _askInterruption(Map<String, dynamic>.from(ir), e.sessionId);
@@ -1914,65 +2037,33 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
 
     if (t == 'agent_message_chunk') {
-      final c = u['content'];
-      final txt = (c is Map ? c['text'] : c)?.toString() ?? '';
-      if (txt.isNotEmpty) {
-        setState(() {
-          // 引擎压缩上下文的摘要不是给用户看的回复 → 标记后不显示
-          if (bot.text.isEmpty && txt.trimLeft().startsWith('<cb_summary')) {
-            bot.isSummary = true;
-          }
-          bot.text += txt;
-        });
+      final txt = chunkText(u['content']);
+      final wasConfirmed = bot.compact.confirmed;
+      if (bot.compact.consume(u, txt, manual: bot.manualCompact)) {
+        if (!wasConfirmed && bot.compact.confirmed) bot.percent = null;
+        return;
       }
+      if (txt.isNotEmpty) setState(() => bot.text += txt);
     } else if (t == 'agent_thought_chunk') {
-      final c = u['content'];
-      final txt = (c is Map ? c['text'] : c)?.toString() ?? '';
+      final txt = chunkText(u['content']);
       if (txt.isNotEmpty) setState(() => bot.thoughts += txt);
     } else if (t == 'tool_call') {
       final id = (u['toolCallId'] ?? '').toString();
       // 记住最近一次工具调用：授权回包里的 toolCallId 要能对上引擎那边的中断项
       if (id.isNotEmpty) _lastToolCallId = id;
-      final name = (u['title'] ?? u['kind'] ?? '工具').toString();
-      setState(() {
-        if (id.isNotEmpty && bot.tools.any((x) => x.id == id)) {
-          bot.tools.firstWhere((x) => x.id == id).name = name;
-        } else {
-          bot.tools.add(Tool(id: id.isEmpty ? 't${bot.tools.length}' : id, name: name));
-        }
-      });
-    } else if (t == 'usage_update') {
-      // 上下文用量 / 本轮积分：引擎每轮末尾推一条
-      final cr = pickCredits(u['_meta']);
-      setState(() {
-        if (u['used'] is num) bot.used = (u['used'] as num).toInt();
-        if (u['size'] is num) bot.size = (u['size'] as num).toInt();
-        if (cr != null) {
-          // 同一条消息可能推多次，取最后一次（引擎会在收尾时补一条完整的）
-          final delta = cr - (bot.credits ?? 0);
-          bot.credits = cr;
-          if (delta != 0) _sessionCredits += delta;
-        }
-      });
+      setState(() => bot.addTool(u));
     } else if (t == 'tool_call_update') {
       final id = (u['toolCallId'] ?? '').toString();
-      final st = (u['status'] ?? '').toString().toLowerCase();
+      if (id.isEmpty) return;
       setState(() {
-        for (final x in bot.tools) {
-          if (x.id == id) {
-            if (u['title'] != null) x.name = u['title'].toString();
-            if (st == 'completed' || st == 'failed') {
-              x.done = true;
-              x.failed = st == 'failed';
-            }
-          }
+        for (final tool in bot.tools) {
+          if (tool.id == id) tool.update(u);
         }
       });
     }
     _toBottom();
   }
 
-  /// AskUserQuestion：按题号收集答案，再用 resolveInterruption 塞回去
   /// AskUserQuestion：按题号收集答案，再用 _codebuddy.ai/resolveInterruption 塞回去。
   ///
   /// ★ 答案的 key 必须是**题目 id**（没有 id 时用题目下标）。
@@ -1983,7 +2074,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final input = ir['toolInput'];
     final qs = (input is Map ? input['questions'] : null) as List? ?? const [];
     if (qs.isEmpty) return;
+    final interruptionId = (ir['interruptionId'] ?? '').toString();
+    final toolId = (ir['toolCallId'] ??
+        (interruptionId.isNotEmpty ? interruptionId : _lastToolCallId)).toString();
+    _queuePermission('interrupt:$toolId:$interruptionId', (turn) async {
+      final answers = await _chooseAnswer(qs);
+      if (!mounted || _active != turn || _stopping) return;
+      await _resolveInterruption(
+        sessionId: sessionId,
+        toolCallId: toolId,
+        interruptionId: interruptionId,
+        decision: answers == null ? 'deny' : 'allow',
+        answers: answers,
+        allowRetry: true,
+      );
+    });
+  }
 
+  Future<Map<String, dynamic>?> _chooseAnswer(List qs) {
     // 题号 -> 选项下标
     final picked = <String, int>{};
     final answers = <String, dynamic>{};
@@ -2015,7 +2123,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
     }
 
-    showDialog<void>(
+    return _showPermissionRoute(DialogRoute<Map<String, dynamic>>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
@@ -2072,37 +2180,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ),
           actions: [
             TextButton(
-              onPressed: () async {
-                Navigator.pop(ctx);
-                await _resolveInterruption(
-                  sessionId: sessionId,
-                  toolCallId: (ir['toolCallId'] ?? ir['interruptionId'] ?? _lastToolCallId)
-                      .toString(),
-                  interruptionId: (ir['interruptionId'] ?? '').toString(),
-                  decision: 'deny',
-                );
-              },
+              onPressed: () => Navigator.pop(ctx),
               child: Text('跳过'),
             ),
             FilledButton(
-              onPressed: () async {
+              onPressed: () {
                 collect(setLocal);
-                Navigator.pop(ctx);
-                await _resolveInterruption(
-                  sessionId: sessionId,
-                  toolCallId: (ir['toolCallId'] ?? ir['interruptionId'] ?? _lastToolCallId)
-                      .toString(),
-                  interruptionId: (ir['interruptionId'] ?? '').toString(),
-                  decision: 'allow',
-                  answers: answers,
-                );
+                Navigator.pop(ctx, answers);
               },
               child: Text('提交'),
             ),
           ],
         ),
       ),
-    );
+    ));
   }
 
   /// 回包给引擎：引擎只认 _codebuddy.ai/resolveInterruption，
@@ -2209,6 +2300,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final usage = _contexts[_bus.sessionId];
+    final canAct = _ready && !_busy && !_stopping && !_uploading;
     return Scaffold(
       drawer: _drawer(),
       body: SafeArea(
@@ -2217,6 +2310,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _topBar(),
             if (_busy) _runIsland(),
             if (_switching) const LinearProgressIndicator(minHeight: 2),
+            if (usage != null && usage.visible && !_switching && !_starting &&
+                !_needLogin && _err == null && !_sessionDeleted)
+              ContextNotice(
+                percent: usage.percent,
+                onDismiss: () => setState(usage.dismiss),
+                onCompact: canAct && !_scopeConflict ? _compactContext : null,
+                onNew: canAct ? () => _openSession() : null,
+              ),
             Expanded(
               child: _needLogin
                   ? _loginView()
@@ -2384,7 +2485,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   /// 输入框上方那一条：左边当前模型（点开可切），右边本次会话消耗
-  Widget _statusRow() {
+  Widget _statusRow() => LayoutBuilder(
+    builder: (_, constraints) => _statusContent(constraints.maxWidth),
+  );
+
+  Widget _statusContent(double width) {
     final rate = _models.isEmpty
         ? ''
         : _models
@@ -2407,13 +2512,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.auto_awesome, size: 12, color: Wb.accent),
-                    const SizedBox(width: 5),
+                    if (width >= 340) ...[
+                      Icon(Icons.auto_awesome, size: 12, color: Wb.accent),
+                      const SizedBox(width: 5),
+                    ],
                     Flexible(
-                      child: Text(rate.isEmpty ? _modelName : '$_modelName $rate',
+                      child: Text(_modelName,
                           maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: TextStyle(color: Wb.accent, fontSize: 11.5, fontWeight: FontWeight.w500)),
                     ),
+                    if (rate.isNotEmpty)
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: width * .13),
+                        child: FittedBox(fit: BoxFit.scaleDown, child: Text(' $rate',
+                            maxLines: 1, style: TextStyle(color: Wb.accent, fontSize: 11.5))),
+                      ),
                     Icon(Icons.expand_more, size: 13, color: Wb.accent),
                   ],
                 ),
@@ -2421,14 +2534,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ),
           ),
           const SizedBox(width: 6),
-          ConstrainedBox(constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .37),
+          ConstrainedBox(constraints: BoxConstraints(maxWidth: width * .30),
               child: _modeChip()),
           if (_sessionCredits > 0)
             Padding(
               padding: const EdgeInsets.only(left: 6),
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .32),
-                child: Text('本次 ${fmtCredits(_sessionCredits)} 积分', maxLines: 2,
+                constraints: BoxConstraints(maxWidth: width * .30),
+                child: Text('会话累计 ${fmtCredits(_sessionCredits)} 积分', maxLines: 2,
                     overflow: TextOverflow.ellipsis, style: TextStyle(color: Wb.dim, fontSize: 10.5)),
               ),
             ),
@@ -2551,11 +2664,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                               children: [
                                 Row(
                                   children: [
-                                    Text((m['name'] ?? id).toString(),
+                                    Flexible(child: Text((m['name'] ?? id).toString(),
+                                        maxLines: 2, overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                             color: Wb.text,
                                             fontSize: 13,
-                                            fontWeight: on ? FontWeight.w600 : FontWeight.w400)),
+                                            fontWeight: on ? FontWeight.w600 : FontWeight.w400))),
                                     if (rate.isNotEmpty) ...[
                                       const SizedBox(width: 6),
                                       Text(rate,
@@ -2726,6 +2840,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final bot = _msgs.isEmpty ? null : _msgs.last;
     final thinking = (bot?.text ?? '').isEmpty;
     if (_stopping) return '正在停止…';
+    if (bot?.manualCompact == true) return '正在压缩上下文…';
     if (steps == 0 || bot!.tools.every((tool) => tool.done)) {
       return thinking ? '思考中…' : '正在输出…';
     }
@@ -3008,7 +3123,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   Widget _bubble(Msg m) {
     if (m.role == 'user') {
-      final refTokens = m.memoryRefs.fold<int>(0, (a, e) => a + e.tokens);
+      final refTokens = m.memoryTokens;
       return Align(
         alignment: Alignment.centerRight,
         child: GestureDetector(
@@ -3209,9 +3324,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /// 工具折叠成一行：默认不铺开，点一下才展开
   Widget _toolsLine(Msg m) {
     final failed = m.tools.where((t) => t.failed).length;
-    final label = failed > 0
-        ? '${m.tools.length} 次工具调用 · $failed 个失败'
-        : '已完成 · ${m.tools.length} 次工具调用';
+    final pending = m.tools.where((t) => !t.done).length;
+    final stopped = m.tools.any((t) => t.stopped) || (pending > 0 && m.stopped);
+    final running = pending > 0 && m.streaming;
+    final complete = !stopped && pending == 0 && failed == 0;
+    final status = running ? '执行中 · 剩余 $pending 步'
+        : stopped ? '已停止' : pending > 0 ? '未完成' : complete ? '已完成' : '';
+    final label = [
+      if (status.isNotEmpty) status,
+      '${m.tools.length} 次工具调用',
+      if (failed > 0) '$failed 个失败',
+    ].join(' · ');
     return Theme(
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
       child: ExpansionTile(
@@ -3219,9 +3342,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         childrenPadding: const EdgeInsets.only(bottom: 6),
         dense: true,
         leading: Icon(
-          failed > 0 ? Icons.error_outline : Icons.check_circle_outline,
+          complete ? Icons.check_circle_outline : running ? Icons.pending_outlined
+              : stopped ? Icons.stop_circle_outlined : Icons.error_outline,
           size: 15,
-          color: failed > 0 ? Wb.err : Wb.ok,
+          color: complete ? Wb.ok : running ? Wb.accent : failed > 0 ? Wb.err : Wb.dim,
         ),
         title: Text(label,
             style: TextStyle(color: Wb.dim, fontSize: 12, height: 1.3)),
@@ -3233,15 +3357,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Icon(
-                    t.failed
-                        ? Icons.close
-                        : (t.done ? Icons.check : Icons.more_horiz),
+                    t.stopped || (!t.done && m.stopped) ? Icons.stop_circle_outlined
+                        : t.failed ? Icons.close : (t.done ? Icons.check : Icons.more_horiz),
                     size: 12,
-                    color: t.failed ? Wb.err : (t.done ? Wb.ok : Wb.dim),
+                    color: t.color,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: Text(t.name,
+                    child: Text('${t.state(m)} · ${t.name}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -3256,18 +3379,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Widget _footLine(Msg m) {
-    if (m.ms <= 0) return const SizedBox.shrink();
+    if (m.ms <= 0 && !m.stopped) return const SizedBox.shrink();
     final s = m.ms / 1000;
     final cost = s < 10 ? s.toStringAsFixed(1) : s.round().toString();
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Text(
           [
-            '$cost 秒',
-            '${m.tools.length} 步',
-            if (m.credits != null) '${fmtCredits(m.credits!)} 积分',
-            if (m.size > 0 && m.used > 0)
-              '上下文 ${((m.used / m.size) * 100).round()}%',
+            if (m.stopped && m.text != '_已停止_') '已停止',
+            if (m.ms > 0) '$cost 秒',
+            if (!m.replayed) '${m.tools.length} 步',
+            if (m.credits != null) '本轮 ${fmtCredits(m.credits!)} 积分',
+            if (m.percent != null) '上下文 ${m.percent}%',
           ].join(' · '),
           style: TextStyle(color: Wb.dim.withValues(alpha: 0.75), fontSize: 11)),
     );
@@ -3292,11 +3415,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
       for (var i = 0; i < m.tools.length; i++) {
         final t = m.tools[i];
-        rows.add(_step('第 ${i + 1} 步', t.name,
-            t.failed ? Wb.err : (t.done ? Wb.ok : Wb.warn)));
+        rows.add(_step('第 ${i + 1} 步', '${t.state(m)} · ${t.name}', t.color));
       }
-      if (m.text.isNotEmpty) {
-        rows.add(_step('回复', '${m.text.length} 字 · ${m.streaming ? '输出中' : m.failed ? '已中断' : '已完成'}', Wb.accent));
+      if (m.text.isNotEmpty || m.isSummary) {
+        final state = m.stopped ? '已停止' : m.streaming ? '输出中' : m.failed ? '已中断' : '已完成';
+        final label = m.isSummary ? '上下文已压缩' : m.text == '_已停止_' ? '已停止' : '${m.text.length} 字 · $state';
+        rows.add(_step('回复', label, m.failed ? Wb.err : m.stopped ? Wb.dim : Wb.accent));
       }
     }
     if (rows.isEmpty) {

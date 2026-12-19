@@ -77,10 +77,10 @@ class MemoryRefBar extends StatelessWidget {
                 behavior: HitTestBehavior.opaque,
                 onTap: onOpen,
                 child: Text(
-                '将引用 $count 条 · 预计 $tokens token',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: Wb.accent, fontSize: 11.5, fontWeight: FontWeight.w500),
+                  tokens > 0 ? '将引用 $count 条 · 预计 $tokens token' : '已选 $count 条 · 等待重新估算',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Wb.accent, fontSize: 11.5, fontWeight: FontWeight.w500),
                 ),
               ),
             ),
@@ -223,7 +223,7 @@ class _MemRefSheetState extends State<_MemRefSheet> {
                               runSpacing: 4,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                Text('预计 ${it.tokens} token',
+                                Text('本条约 ${it.tokens} token',
                                     style: TextStyle(color: Wb.dim, fontSize: 10.5)),
                                 for (final r in it.reasons)
                                   Text('· $r', style: TextStyle(color: Wb.dim, fontSize: 10.5)),
@@ -614,7 +614,9 @@ class _MemoryEditDialogState extends State<_MemoryEditDialog> {
                   ),
                   ChoiceChip(
                     label: Text(
-                      widget.projectName.isEmpty ? '当前项目（未选择）' : '当前项目 · ${widget.projectName}',
+                      widget.projectId.isEmpty
+                          ? '项目（未选择）'
+                          : memScopeCn('project', widget.projectName.isEmpty ? widget.projectId : widget.projectName),
                       style: const TextStyle(fontSize: 11.5),
                     ),
                     selected: _scope == 'project',
@@ -733,7 +735,10 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
   int _pendingCount = 0;
   String _err = '';
   bool _loading = false;
-  List<Map<String, dynamic>> _projects = const [];
+  Map<String, String> _projects = const {};
+  int _projectVersion = 0;
+  bool _changingProject = false;
+  int _listVersion = 0;
   late String _curProjectId = widget.projectId;
   late String _curProjectName = widget.projectName;
 
@@ -745,14 +750,37 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
   @override
   void initState() {
     super.initState();
+    _reloadProjects();
     _reload();
     _loadLegacy();
     _firstRunHint();
   }
 
-  /// 首次升级进记忆中心：只读扫描旧版 Markdown，数量/来源预览后由用户决定要不要导入。
-  int _listVersion = 0;
+  @override
+  void didUpdateWidget(covariant MemoryCenterPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final ownerChanged = oldWidget.ownerId != widget.ownerId;
+    if (!ownerChanged && oldWidget.sessionId == widget.sessionId &&
+        oldWidget.projectId == widget.projectId && oldWidget.projectName == widget.projectName) {
+      return;
+    }
+    _curProjectId = widget.projectId;
+    _curProjectName = widget.projectName;
+    _changingProject = false;
+    _items = null;
+    _trashCount = _pendingCount = 0;
+    _err = '';
+    if (ownerChanged) {
+      _projects = const {};
+      _search.clear();
+      _legacyHintShown = false;
+      _firstRunHint();
+    }
+    _reloadProjects();
+    _reload();
+  }
 
+  /// 首次升级进记忆中心：只读扫描旧版 Markdown，数量/来源预览后由用户决定要不要导入。
   Future<void> _firstRunHint() async {
     final owner = widget.ownerId;
     if (owner == null || owner.isEmpty) return;
@@ -760,12 +788,13 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
     _legacyHintShown = true;
     try {
       final seen = await kvGet('memory.legacyScanned.$owner');
-      if (seen == '1') return;
+      if (seen == '1' || !mounted || owner != widget.ownerId) return;
       final scan = await MemApi.legacyScan(owner);
+      if (!mounted || owner != widget.ownerId) return;
       await kvSet('memory.legacyScanned.$owner', '1');
       final items = ((scan['items'] as List?) ?? const []).whereType<Map>().toList();
       final pendingItems = items.where((e) => e['imported'] != true).toList();
-      if (pendingItems.isEmpty || !mounted) return;
+      if (pendingItems.isEmpty || !mounted || owner != widget.ownerId) return;
       final scopes = <String>{};
       for (final e in pendingItems) {
         final s = (e['scope'] ?? '').toString();
@@ -788,7 +817,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
           ],
         ),
       );
-      if (go == true && mounted) await _importLegacy();
+      if (go == true && mounted && owner == widget.ownerId) await _importLegacy();
     } catch (_) {}
   }
 
@@ -806,17 +835,17 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
   }
 
   Future<void> _reload() async {
+    if (!mounted) return;
     final version = ++_listVersion;
     final owner = widget.ownerId;
     if (owner == null || owner.isEmpty) {
-      if (mounted) {
-        setState(() {
-          _items = const [];
-          _trashCount = 0;
-          _pendingCount = 0;
-          _err = '未识别账号：请先登录 WorkBuddy 账号';
-        });
-      }
+      setState(() {
+        _items = const [];
+        _loading = false;
+        _trashCount = 0;
+        _pendingCount = 0;
+        _err = '未识别账号：请先登录 WorkBuddy 账号';
+      });
       return;
     }
     setState(() => _loading = true);
@@ -873,48 +902,65 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
     }
   }
 
-  Future<void> _reloadProjects() async {
+  Future<bool> _reloadProjects({bool interactive = false}) async {
+    final version = ++_projectVersion;
     final owner = widget.ownerId;
-    final sid = widget.sessionId;
-    if (owner == null || sid == null) return;
+    if (owner == null || owner.isEmpty) return false;
     try {
-      final r = await MemApi.sessionProject(sessionId: sid, owner: owner);
-      if (!mounted) return;
-      setState(() {
-        _projects = ((r['projects'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
-        _curProjectId = (r['projectId'] ?? '').toString();
-        _curProjectName = (r['projectName'] ?? '').toString();
-      });
-    } catch (_) {}
+      final projects = await MemApi.projects(owner);
+      if (!mounted || version != _projectVersion) return false;
+      setState(() => _projects = projects);
+      return true;
+    } catch (_) {
+      // 名称暂不可用时，仍允许查看记忆，显示条目自己的项目 ID。
+      if (interactive && mounted && version == _projectVersion) _toast('未能读取项目列表，请重试');
+      return false;
+    }
   }
 
   Future<void> _changeProject(String id, String name) async {
+    final version = ++_projectVersion;
     final owner = widget.ownerId;
     final sid = widget.sessionId;
     if (owner == null || sid == null) {
       _toast('会话还没连上，稍后再试');
       return;
     }
-    final r = await MemApi.setProject(sessionId: sid, owner: owner, projectId: id);
+    setState(() => _changingProject = true);
+    final Map<String, dynamic> r;
+    try {
+      r = await MemApi.setProject(sessionId: sid, owner: owner, projectId: id);
+    } catch (_) {
+      if (mounted && version == _projectVersion) _toast('切换项目失败，请重试');
+      return;
+    } finally {
+      if (mounted && version == _projectVersion) setState(() => _changingProject = false);
+    }
+    if (!mounted || version != _projectVersion) return;
     if (r['ok'] != true) {
       _toast((r['error'] ?? '切换失败').toString());
       return;
     }
-    if (!mounted) return;
     setState(() {
       _curProjectId = id;
       _curProjectName = name;
+      if (_scope == 'project') _items = null;
+      if (id.isNotEmpty) _projects = {..._projects, id: name};
     });
     widget.onProjectChanged(id, name);
     _reload();
   }
 
   Future<void> _pickProject() async {
-    await _reloadProjects();
-    if (!mounted) return;
+    if (_changingProject) return;
+    final owner = widget.ownerId;
+    if (owner == null || owner.isEmpty || widget.sessionId == null) {
+      _toast('会话还没连上，稍后再试');
+      return;
+    }
+    final loaded = await _reloadProjects(interactive: true);
+    if (!loaded || !mounted || owner != widget.ownerId) return;
+    final version = _projectVersion;
     final picked = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       backgroundColor: Wb.c0,
@@ -945,16 +991,16 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
                       title: Text('不选择项目', style: TextStyle(color: Wb.text, fontSize: 13)),
                       onTap: () => Navigator.pop(ctx, {'id': '', 'name': ''}),
                     ),
-                    for (final p in _projects)
+                    for (final p in _projects.entries)
                       ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
                         leading: Icon(Icons.folder_outlined,
                             size: 18,
-                            color: (p['id'] ?? '') == _curProjectId ? Wb.accent : Wb.dim),
-                        title: Text((p['name'] ?? '').toString(),
+                            color: p.key == _curProjectId ? Wb.accent : Wb.dim),
+                        title: Text(p.value,
                             style: TextStyle(color: Wb.text, fontSize: 13)),
-                        onTap: () => Navigator.pop(ctx, p),
+                        onTap: () => Navigator.pop(ctx, {'id': p.key, 'name': p.value}),
                       ),
                     const Divider(height: 16),
                     Row(
@@ -975,8 +1021,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
                         FilledButton(
                           onPressed: () async {
                             final name = ctl.text.trim();
-                            final owner = widget.ownerId;
-                            if (name.isEmpty || owner == null) return;
+                            if (name.isEmpty || !mounted || version != _projectVersion) return;
                             final r = await MemApi.createProject(owner: owner, name: name);
                             if (r['ok'] == true && ctx.mounted) {
                               Navigator.pop(ctx, {'id': r['id'], 'name': r['name']});
@@ -994,7 +1039,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
         },
       ),
     );
-    if (picked == null) return;
+    if (picked == null || !mounted || version != _projectVersion) return;
     await _changeProject(
       (picked['id'] ?? '').toString(),
       (picked['name'] ?? '').toString(),
@@ -1025,11 +1070,8 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
 
   String _editingProjectName(Map<String, dynamic> m) {
     final id = _editingProject(m);
-    if (id == _curProjectId) return _curProjectName;
-    for (final p in _projects) {
-      if (p['id'] == id) return (p['name'] ?? id).toString();
-    }
-    return id;
+    if (id.isEmpty) return '';
+    return _projects[id] ?? (id == _curProjectId && _curProjectName.isNotEmpty ? _curProjectName : id);
   }
 
   Future<void> _edit(Map<String, dynamic> m) async {
@@ -1345,7 +1387,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
               ),
             ),
             TextButton(
-              onPressed: _pickProject,
+              onPressed: _changingProject ? null : _pickProject,
               child: const Text('选择/新建', style: TextStyle(fontSize: 11.5)),
             ),
           ],
@@ -1377,7 +1419,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
               ['all', '全部'],
               ['pending', _pendingCount > 0 ? '待确认 $_pendingCount' : '待确认'],
               ['user', '本账号'],
-              ['project', '当前项目'],
+              ['project', _curProjectId.isEmpty ? '全部项目' : '当前项目'],
               ['trash', '回收站'],
             ])
               ChoiceChip(
@@ -1469,7 +1511,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
     } catch (_) {}
     final sub = <String>[
       kMemTypeCn[type] ?? type,
-      memScopeCn(scope, _curProjectName),
+      memScopeCn(scope, _editingProjectName(m)),
       if (reason.isNotEmpty) reason,
       if (hits > 1) '出现 $hits 次',
     ].join(' · ');
@@ -1518,6 +1560,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
   Map<String, dynamic> _candidatePayload(Map<String, dynamic> m) => <String, dynamic>{
         'owner': widget.ownerId,
         'id': (m['id'] ?? '').toString(),
+        if (m['revision'] != null) 'revision': m['revision'],
         'summary': m['summary'] ?? '',
         'body': m['body'] ?? '',
         'tags': m['tags'] ?? '',
@@ -1543,7 +1586,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
     if (owner == null) return;
     try {
       final r = await MemApi.save(_candidatePayload(m));
-      if (!mounted) return;
+      if (!mounted || owner != widget.ownerId) return;
       if (r['ok'] == true) {
         _toast('已确认保存');
         _reload();
@@ -1655,7 +1698,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
                 : '手动';
     final sub = <String>[
       kMemTypeCn[type] ?? type,
-      memScopeCn(scope, _curProjectName),
+      memScopeCn(scope, _editingProjectName(m)),
       if (factKey.isNotEmpty) factKey,
       if (updated > 0) _fmtTime(updated),
       srcCn,
