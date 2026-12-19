@@ -370,7 +370,12 @@ public final class WbAcpClient {
                                 JSONObject params = message.optJSONObject("params");
                                 JSONObject update = params == null ? null : params.optJSONObject("update");
                                 String type = update == null ? "" : update.optString("sessionUpdate");
-                                if ("available_commands_update".equals(type)
+                                if ("_codebuddy.ai/question".equals(message.optString("method"))
+                                        && !message.isNull("id") && params != null && active != null
+                                        && active.session.equals(params.optString("sessionId"))
+                                        && active.accept(message)) {
+                                    emitAccepted(active, message, raw);
+                                } else if ("available_commands_update".equals(type)
                                         || "config_option_update".equals(type)
                                         || idleUsage(params, sessionId, active == null && stopping == null)) emit(raw, null);
                             }
@@ -833,6 +838,10 @@ public final class WbAcpClient {
                 cid = connectionId;
             }
             JSONObject response = rpc(method, params, cid);
+            if (response.has("resolved") && !response.optBoolean("resolved")
+                    && !response.optBoolean("queued")) {
+                throw new IllegalStateException("引擎尚未接收本次回复");
+            }
             synchronized (this) {
                 if (active == turn && !turn.finished && turn.progress.resolved(null, params)) publish(turn);
             }

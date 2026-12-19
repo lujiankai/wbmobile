@@ -158,8 +158,13 @@ final class TaskProgress {
             return move(Stage.DONE);
         }
         String method = event.optString("method");
-        if ("session/request_permission".equals(method) && !event.isNull("id")) {
-            return waiting("acp:" + event.opt("id"), Stage.PERMISSION, seq, 0);
+        if (!event.isNull("id")) {
+            if ("session/request_permission".equals(method)) {
+                return waiting("acp:" + event.opt("id"), Stage.PERMISSION, seq, 0);
+            }
+            if ("_codebuddy.ai/question".equals(method)) {
+                return waiting("acp:" + event.opt("id"), Stage.QUESTION, seq, 0);
+            }
         }
         if (!"session/update".equals(method)) return false;
         JSONObject params = event.optJSONObject("params");

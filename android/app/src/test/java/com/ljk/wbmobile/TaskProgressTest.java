@@ -83,6 +83,23 @@ public class TaskProgressTest {
         assertEquals(128, history.forSession("other").size());
     }
 
+    @Test public void directQuestionsWaitUntilAnsweredAndReplayOnlyOnce() throws Exception {
+        TaskProgress p = new TaskProgress();
+        JSONObject q = new JSONObject().put("method", "_codebuddy.ai/question");
+        assertFalse(p.accept(q, 1));
+        q.put("id", "qa-1");
+        assertTrue(p.accept(q, 2));
+        assertEquals(Stage.QUESTION, new Snapshot(p).stage);
+        assertTrue(p.neededForReplay(2));
+        assertFalse(p.accept(q, 3));
+        assertFalse(p.resolved("other", null));
+        assertTrue(p.resolved("qa-1", null));
+        assertFalse(p.neededForReplay(2));
+        assertEquals(Collections.singletonList("acp:qa-1"), p.answeredKeys());
+        assertFalse(p.accept(q, 4));
+        assertFalse(p.stage().waiting());
+    }
+
     @Test public void permissionAndQuestionSurviveProgressUntilEachReplySucceeds() throws Exception {
         TaskProgress p = new TaskProgress();
         JSONObject question = new JSONObject().put("toolName", "AskUserQuestion").put("interruptionId", "q");

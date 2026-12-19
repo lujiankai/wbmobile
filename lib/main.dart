@@ -10,6 +10,8 @@ import 'wb/md.dart';
 import 'wb/memory.dart';
 import 'wb/memory_ui.dart';
 import 'wb/permission.dart';
+import 'wb/question_dialog.dart';
+import 'wb/questions.dart';
 import 'wb/rest.dart';
 import 'wb/sheets.dart';
 import 'wb/theme.dart';
@@ -1952,6 +1954,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
 
+    if (e.isQuestion) {
+      _requestQuestion(e);
+      return;
+    }
     if (e.isPermissionRequest) {
       _requestPermission(e);
       return;
@@ -2064,136 +2070,57 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _toBottom();
   }
 
-  /// AskUserQuestion：按题号收集答案，再用 _codebuddy.ai/resolveInterruption 塞回去。
-  ///
-  /// ★ 答案的 key 必须是**题目 id**（没有 id 时用题目下标）。
-  ///   引擎那边做的是 `answers[题目id] = 答案` 的映射，key 写成 "q_0" 这种它认不出来，
-  ///   结果就是"答完了、对话却不往下走"。
-  ///   多个选项可以给数组，引擎会 join 成字符串。
+  /// Direct question requests and tool interruptions use different response
+  /// envelopes. Only their form and the lifecycle of the current turn are shared.
+  void _requestQuestion(WbEvent event) {
+    final id = event.json['id'];
+    final params = event.json['params'];
+    if (id == null || params is! Map) return;
+    final schema = params['schema'];
+    final raw = schema is Map ? schema['questions'] : params['questions'];
+    _queueQuestions('acp:$id', raw, (answers) => _bus.reply(id, {
+      'outcome': answers == null ? 'cancelled' : 'submitted',
+      if (answers != null) 'answers': answers,
+    }));
+  }
+
   void _askInterruption(Map<String, dynamic> ir, String sessionId) {
     final input = ir['toolInput'];
-    final qs = (input is Map ? input['questions'] : null) as List? ?? const [];
-    if (qs.isEmpty) return;
     final interruptionId = (ir['interruptionId'] ?? '').toString();
     final toolId = (ir['toolCallId'] ??
         (interruptionId.isNotEmpty ? interruptionId : _lastToolCallId)).toString();
-    _queuePermission('interrupt:$toolId:$interruptionId', (turn) async {
-      final answers = await _chooseAnswer(qs);
-      if (!mounted || _active != turn || _stopping) return;
-      await _resolveInterruption(
-        sessionId: sessionId,
+    final sid = sessionId.isNotEmpty ? sessionId : _bus.sessionId ?? '';
+    _queueQuestions('interrupt:$toolId:$interruptionId',
+        input is Map ? input['questions'] : null, (answers) {
+      return _resolveInterruption(
+        sessionId: sid,
         toolCallId: toolId,
         interruptionId: interruptionId,
         decision: answers == null ? 'deny' : 'allow',
         answers: answers,
-        allowRetry: true,
       );
     });
   }
 
-  Future<Map<String, dynamic>?> _chooseAnswer(List qs) {
-    // 题号 -> 选项下标
-    final picked = <String, int>{};
-    final answers = <String, dynamic>{};
-
-    String keyOf(int i) {
-      final q = qs[i] as Map;
-      final id = q['id'];
-      return id == null ? '$i' : id.toString();
-    }
-
-    void collect(StateSetter setLocal) {
-      answers
-        ..clear()
-        ..addAll(picked.map((k, v) => MapEntry(k, v)));
-      for (var i = 0; i < qs.length; i++) {
-        final q = qs[i] as Map;
-        final key = keyOf(i);
-        final opts = (q['options'] as List?) ?? const [];
-        if (opts.isEmpty) {
-          answers[key] = (q['value'] ?? q['answer'] ?? '').toString();
-          continue;
-        }
-        final sel = picked[key];
-        if (sel == null) continue;
-        final o = opts[sel];
-        final v = (o is Map ? (o['value'] ?? o['label'] ?? o['id']) : o).toString();
-        // 多选的选项本身可能是数组，直接给数组引擎会 join
-        answers[key] = v;
+  void _queueQuestions(String key, Object? raw, SendAnswers send) {
+    final questions = AskQuestion.parse(raw);
+    _queuePermission(key, (turn) async {
+      if (questions.isEmpty) {
+        await send(null);
+        return;
       }
-    }
-
-    return _showPermissionRoute(DialogRoute<Map<String, dynamic>>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          backgroundColor: Wb.surface,
-          title: Text('需要你回答',
-              style: TextStyle(color: Wb.text, fontSize: 14)),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var i = 0; i < qs.length; i++) ...[
-                    Text(
-                      ((qs[i] as Map)['question'] ??
-                              (qs[i] as Map)['header'] ??
-                              '问题 ${i + 1}')
-                          .toString(),
-                      style: TextStyle(color: Wb.text, fontSize: 13, height: 1.5),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        for (var oi = 0;
-                            oi < (((qs[i] as Map)['options'] as List?) ?? const []).length;
-                            oi++)
-                          Builder(builder: (bc) {
-                            final opts = ((qs[i] as Map)['options'] as List?) ?? const [];
-                            final o = opts[oi];
-                            final label = (o is Map ? (o['label'] ?? o['value'] ?? o['id']) : o)
-                                .toString();
-                            final key = keyOf(i);
-                            return ChoiceChip(
-                              label: Text(label,
-                                  style: const TextStyle(fontSize: 12)),
-                              selected: picked[key] == oi,
-                              onSelected: (_) => setLocal(() {
-                                picked[key] = oi;
-                                collect(setLocal);
-                              }),
-                            );
-                          }),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text('跳过'),
-            ),
-            FilledButton(
-              onPressed: () {
-                collect(setLocal);
-                Navigator.pop(ctx, answers);
-              },
-              child: Text('提交'),
-            ),
-          ],
+      await _showPermissionRoute(DialogRoute<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => QuestionDialog(
+          questions: questions,
+          send: (answers) async {
+            if (!mounted || _active != turn || _stopping) return;
+            await send(answers);
+          },
         ),
-      ),
-    ));
+      ));
+    });
   }
 
   /// 回包给引擎：引擎只认 _codebuddy.ai/resolveInterruption，
@@ -2205,15 +2132,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     required String interruptionId,
     required String decision,
     Map<String, dynamic>? answers,
-    bool allowRetry = false,
   }) async {
-    if (toolCallId.isEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('授权回包缺少 toolCallId，引擎那边会一直等')));
-      }
-      return;
-    }
+    if (toolCallId.isEmpty) throw StateError('引擎未提供工具调用编号');
     final params = <String, dynamic>{
       'sessionId': sessionId,
       'toolCallId': toolCallId,
@@ -2221,14 +2141,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       'decision': decision,
     };
     if (answers != null && answers.isNotEmpty) params['answers'] = answers;
-    try {
-      await _bus.callAcp('_codebuddy.ai/resolveInterruption', params);
-    } catch (e) {
-      if (allowRetry) rethrow;
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('授权回包失败：$e')));
-      }
+    final response = await _bus.callAcp('_codebuddy.ai/resolveInterruption', params);
+    if (response['resolved'] == false && response['queued'] != true) {
+      throw StateError('引擎尚未接收本次回复');
     }
   }
 
@@ -2250,7 +2165,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         toolCallId: toolCallId,
         interruptionId: interruptionId,
         decision: selected ?? 'deny',
-        allowRetry: true,
       );
     });
   }

@@ -123,6 +123,7 @@ class _Bridge {
   int port = 8890;
   String session = 'original';
   bool failPrompt = false;
+  bool rejectAnswer = false;
   bool restoring = false;
   bool restoredResult = false;
   bool failResume = false;
@@ -231,6 +232,9 @@ class _Bridge {
       case 'acpNewSession':
         return session = 'new';
       case 'acpCall':
+        if (call.arguments['method'] == '_codebuddy.ai/resolveInterruption' && rejectAnswer) {
+          return '{"resolved":false,"queued":false}';
+        }
         if (call.arguments['method'] == 'session/resume') {
           if (failResume) throw PlatformException(code: 'RESUME_FAILED');
           session = jsonDecode(call.arguments['params'])['sessionId'] as String;
@@ -527,6 +531,118 @@ void main() {
     expect(find.byTooltip('发送'), findsOneWidget);
   });
 
+  testWidgets('自定义回答替换单选，未送达可重试，不污染下一条消息', (tester) async {
+    final bridge = _Bridge()..rejectAnswer = true;
+    await bridge.launch(tester);
+    await _send(tester, '给我两个方案');
+    await tester.enterText(find.byType(TextField), '聊天草稿');
+    bridge.update('session_info_update', {
+      '_meta': {'codebuddy.ai/interruptionRequest': {
+        'toolName': 'AskUserQuestion', 'toolCallId': 'ask1', 'interruptionId': 'ir-ask1',
+        'toolInput': {'questions': [{
+          'question': '用哪种方式？',
+          'options': [{'label': '本地', 'description': '只保存在手机中'}, {'label': '在线'}],
+        }]},
+      }},
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('只保存在手机中'), findsOneWidget);
+    final editor = find.byKey(const ValueKey('answer-0'));
+    final submit = find.widgetWithText(FilledButton, '提交');
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await tester.tap(find.text('本地'));
+    await tester.pump();
+    expect(tester.widget<FilledButton>(submit).onPressed, isNotNull);
+    await tester.enterText(editor, '  先看看\n不要执行  ');
+    await tester.pump();
+    await tester.tap(submit);
+    await tester.pump();
+    expect(find.textContaining('内容已保留'), findsOneWidget);
+    expect(tester.widget<TextField>(editor).controller!.text, '  先看看\n不要执行  ');
+    bridge.rejectAnswer = false;
+    await tester.tap(submit);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final sent = bridge.requests('acpCall').where(
+      (e) => e.arguments['method'] == '_codebuddy.ai/resolveInterruption');
+    expect(sent, hasLength(2));
+    for (final call in sent) {
+      expect(jsonDecode(call.arguments['params']), {
+        'sessionId': 'original', 'toolCallId': 'ask1', 'interruptionId': 'ir-ask1',
+        'decision': 'allow', 'answers': {'q_0': '先看看\n不要执行'},
+      });
+    }
+    bridge.finish();
+    await tester.pumpAndSettle();
+    expect(_input(tester), '聊天草稿');
+    expect(bridge.requests('acpPrompt'), hasLength(1));
+  });
+
+  testWidgets('直接提问按原请求编号返回多选和自定义补充，重复事件只回答一次', (tester) async {
+    final bridge = _Bridge();
+    await bridge.launch(tester);
+    await _send(tester, '选择资料');
+    for (var i = 0; i < 2; i++) {
+      bridge.emit({
+        'method': '_codebuddy.ai/question', 'id': 37,
+        'params': {
+          'sessionId': 'original', 'toolCallId': 'ask2', 'inputType': 'question',
+          'schema': {'questions': [{
+            'id': 'files', 'question': '要哪些资料？', 'multiSelect': true,
+            'options': ['报告', '表格', '截图'],
+          }]},
+        },
+      });
+    }
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('需要你回答'), findsOneWidget);
+    await tester.tap(find.text('报告'));
+    await tester.pump();
+    await tester.tap(find.text('表格'));
+    await tester.pump();
+    await tester.enterText(find.byKey(const ValueKey('answer-0')), ' 另附说明 ');
+    await tester.pump();
+    await tester.tap(find.text('提交'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('需要你回答'), findsNothing);
+    final args = bridge.requests('acpReply').single.arguments;
+    expect(args['id'], 37);
+    expect(args['turn'], bridge.requests('acpPrompt').single.arguments['turn']);
+    expect(jsonDecode(args['result']), {
+      'outcome': 'submitted', 'answers': {'files': ['报告', '表格', '另附说明']},
+    });
+    expect(bridge.requests('acpCall'), isEmpty);
+    bridge.finish();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('直接提问跳过不回传未提交的输入', (tester) async {
+    final bridge = _Bridge();
+    await bridge.launch(tester);
+    await _send(tester, '开放题');
+    bridge.emit({
+      'method': '_codebuddy.ai/question', 'id': 'q77',
+      'params': {
+        'sessionId': 'original',
+        'schema': {'questions': [{'question': '写什么？'}]},
+      },
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.enterText(find.byKey(const ValueKey('answer-0')), '不发送这段');
+    await tester.pump();
+    await tester.tap(find.text('跳过'));
+    await tester.pump();
+    final args = bridge.requests('acpReply').single.arguments;
+    expect(args['id'], 'q77');
+    expect(jsonDecode(args['result']), {'outcome': 'cancelled'});
+    bridge.finish();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('重复提问只展示一次，通知停止不发送回答', (tester) async {
     final bridge = _Bridge();
     await bridge.launch(tester);
@@ -540,6 +656,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('需要你回答'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('answer-0')), '停止后不发送');
+    await tester.pump();
     bridge.finish('cancelled');
     await tester.pumpAndSettle();
     expect(find.text('需要你回答'), findsNothing);

@@ -152,7 +152,7 @@
     <p class="eyebrow">WorkBuddy 手机版</p>
     <h1>完整使用指导</h1>
     <p class="sub">把 WorkBuddy 装进手机之后，从登录、对话到扩展能力（技能、记忆、无线调试、虚拟屏、飞书连接器），这一份文档讲清楚每一步怎么走。</p>
-    <span class="ver">WB 手机版 2.0.0-alpha77</span>
+    <span class="ver">WB 手机版 2.0.0-alpha78</span>
   </div>
 </header>
 
@@ -235,7 +235,7 @@
 
   <div class="box info">
     <span class="t">引擎在后台常驻</span>
-    首次打开 App 会启动一个本地引擎进程，它就是 AI 的大脑。App 被切后台、甚至划掉，引擎仍在（由前台服务保活），回来继续用就行。如果提示「连不上引擎」，去 <a href="#s13">运行环境</a> 点「重启引擎」。
+    应用通过 Android 前台服务维持本机引擎运行。系统可能限制后台进程。如果返回后提示「连不上引擎」，可到 ☰ → <a href="#s13">运行环境</a> 点「重启引擎」。
   </div>
 </section>
 
@@ -244,7 +244,7 @@
   <h2 class="sec"><span class="num">2</span>界面总览</h2>
 
   <pre><span class="c">┌──────────────────────────────────────────────┐</span>
-<span class="c">│</span> ☰  ✦ WorkBuddy   [对话|轨迹]        ↻  <span class="c">← 顶栏</span>
+<span class="c">│</span> ☰  ✦ WorkBuddy   [对话|轨迹]       [+]  <span class="c">← 顶栏</span>
 <span class="c">├──────────────────────────────────────────────┤</span>
 <span class="c">│</span> ⟳ 第 2 步 · 正在执行工具            [停止]  <span class="c">← 运行岛（只在干活时出现）</span>
 <span class="c">├──────────────────────────────────────────────┤</span>
@@ -263,7 +263,7 @@
   <ul>
     <li><strong>☰</strong> —— 打开侧边栏，13 个功能都在里面</li>
     <li><strong>对话 / 轨迹</strong> —— 切换两种视图，详见 <a href="#s6">第 6 节</a></li>
-    <li><strong>↻</strong> —— 重新连接引擎（长按提示「重连引擎」）</li>
+    <li><strong>右上角带加号的对话图标</strong> 用来新建对话。需要重连时，点 ☰ →「重连引擎」。</li>
   </ul>
 
   <h3>运行岛</h3>
@@ -320,7 +320,7 @@
 
   <div class="box warn">
     <span class="t">一定要用「在本应用内登录」</span>
-    用系统浏览器会被后台限网掐断授权结果轮询，表现为「点了登录但一直登不上」。下方还有「诊断」小框，会显示本次站点、登录页域名、引擎支持的站点和引擎报错，卡住时先看它。
+    使用系统浏览器时，后台限网可能中断授权结果轮询，表现为「点了登录但一直登不上」。下方还有「诊断」小框，会显示本次站点、登录页域名、引擎支持的站点和引擎报错，卡住时先看它。
   </div>
 
   <p>登录页下方有<strong>「我已登录，重新连接」</strong>按钮——如果登录在别处完成了，用它触发一次重连。</p>
@@ -353,7 +353,13 @@
   <p>不想记命令名，就用侧边栏的 <strong>「可用命令」</strong>，点一下直接发给引擎。</p>
 
   <h3>AI 反问你</h3>
-  <p>AI 用提问工具向你确认时，会弹出<strong>「需要你回答」</strong>对话框，逐题给选项。选完点<strong>「提交」</strong>，不想答就点<strong>「跳过」</strong>。</p>
+  <p>看到 <strong>「需要你回答」</strong> 时，每道题都有独立的输入框，支持换行。</p>
+<ul>
+<li><strong>单选题</strong> 选一项或输入自己的答案。输入文字会取消选择，重新点选项会清空本题的文字。</li>
+<li><strong>多选题</strong> 可以同时选择多项，点已选项即可取消。输入的补充说明会和选项一起提交，也可以只写文字。</li>
+<li><strong>开放题</strong> 直接输入答案。多道题时，右上角会显示已答题数。</li>
+</ul>
+<p>全部答完才能点「提交」，只输入空白不算作答。提交失败时，选项和文字都会留在弹窗里，方便重试。「跳过」会跳过整组提问。弹窗里的输入与聊天草稿互不影响。</p>
 
   <h3>要授权才能做的事</h3>
   <p>AI 想执行某些操作时会弹<strong>「需要授权」</strong>面板，说明是哪个工具、为什么需要。选项有「允许一次」「完全允许」「拒绝」「拒绝并退出计划」。</p>
@@ -368,7 +374,7 @@
 
   <h3>新建 / 切换 / 删除会话</h3>
   <ul>
-    <li><strong>新建</strong> —— 侧边栏「新建对话」，或把当前会话删掉（会自动开一个新的）</li>
+    <li><strong>新建</strong> 点右上角带加号的对话图标，或在侧边栏点「新建对话」。</li>
     <li><strong>切换</strong> —— 侧边栏「会话」→ 点某一条</li>
     <li><strong>删除</strong> —— 会话列表右侧的垃圾桶图标，会二次确认</li>
   </ul>
@@ -449,7 +455,7 @@
     <li><span class="mk">会话</span><span class="md">列出本机历史会话，可切换、删除。删除当前会话会自动开一个干净的</span></li>
     <li><span class="mk">技能</span><span class="md">管理本机技能与插件市场</span></li>
     <li><span class="mk">记忆</span><span class="md">智能记忆中心：管理记忆、确认候选、导入旧文件</span></li>
-    <li><span class="mk">无线调试</span><span class="md">用无线 ADB 连电脑或别的设备</span></li>
+    <li><span class="mk">无线调试</span><span class="md">通过无线 ADB 与本机配对并连接</span></li>
     <li><span class="mk">连接器</span><span class="md">接入飞书，让 AI 直接读写飞书</span></li>
     <li><span class="mk">虚拟屏</span><span class="md">在手机上开一块虚拟屏幕并在里面操作应用</span></li>
     <li><span class="mk">可用命令</span><span class="md">列出引擎支持的全部命令与技能，点一下直接执行</span></li>
@@ -497,7 +503,7 @@
   </ul>
 
   <div class="box info">
-    <span class="t">装完要重启 App</span>
+    <span class="t">安装或卸载后等待引擎重连</span>
     装卸技能会重启引擎进程，面板关闭后 App 会自动重连一次。如果 40 秒内引擎没回来，会提示「引擎没回来，稍后重启 App」。
   </div>
 </section>
@@ -656,7 +662,7 @@
 <section id="s11" class="anchor">
   <h2 class="sec"><span class="num">11</span>虚拟屏</h2>
 
-  <p>在手机上开一块虚拟屏幕，在里面装 App、点按钮、输入文字——相当于给自己一个沙箱测试环境。</p>
+  <p>虚拟屏可以单独显示和操作应用。它和主屏共享设备上的应用与数据，请先核对操作对象。</p>
 
   <div class="box warn">
     <span class="t">前置条件：必须有特权通道</span>
@@ -679,7 +685,7 @@
 <section id="s12" class="anchor">
   <h2 class="sec"><span class="num">12</span>飞书连接器</h2>
 
-  <p>把飞书的 9 项能力打包成 AI 的工具。你说人话，AI 自己调工具完成——发消息、读文档、搜知识库、读写多维表格。</p>
+  <p>连接器提供 16 个工具，可用来发消息、读写文档、搜索知识库和管理多维表格。</p>
 
   <h3>怎么配</h3>
   <div class="step">
@@ -858,8 +864,8 @@
 
   <h3>AI 看不到新装的技能 / 工具</h3>
   <ul>
-    <li>装技能或配置连接器后，<strong>完全退出 App 再打开</strong></li>
-    <li>然后<strong>新建一个对话</strong>——工具列表在建会话时就固定了，旧对话不会变</li>
+    <li>先等自动重连完成，再试一条消息。旧会话仍找不到新工具时，开一个新对话。</li>
+    <li>如果引擎一直没有连上，到 ☰ →「运行环境」查看错误并重启引擎。</li>
   </ul>
 
   <h3>工具调用卡住不动</h3>
@@ -920,7 +926,7 @@
         <tr><td>装技能</td><td>☰ → 技能 → 市场</td></tr>
         <tr><td>配飞书</td><td>☰ → 连接器</td></tr>
         <tr><td>提权 / 看引擎状态</td><td>☰ → 运行环境</td></tr>
-        <tr><td>清上下文</td><td>☰ → 压缩上下文</td></tr>
+        <tr><td>压缩上下文</td><td>☰ → 压缩上下文</td></tr>
         <tr><td>换主题色</td><td>☰ → 外观</td></tr>
         <tr><td>管理记忆 / 确认候选</td><td>☰ → 记忆</td></tr>
         <tr><td>本轮不用记忆</td><td>输入框上方预览条 →「本次不追加、不学习」</td></tr>
@@ -955,7 +961,7 @@
 </section>
 
 <footer>
-  WorkBuddy 手机版 2.0.0-alpha77 · 完整使用指导<br>
+  WorkBuddy 手机版 2.0.0-alpha78 · 完整使用指导<br>
   文档随包版本更新 · 2026-12-18
 </footer>
 
