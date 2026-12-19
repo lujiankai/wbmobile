@@ -112,6 +112,9 @@ Local smart memory is opt-in. Open ☰ → **记忆**, enable **智能记忆（�
 2. Pause after typing. Tap **将引用 N 条** to review the selected entries, their estimated tokens and why they matched. Remove individual entries or use **本次不追加、不学习** to skip both recall and learning for this turn. When there is no match, **未引用记忆 · 点此跳过学习** lets you skip learning.
 3. After sending, tap **引用记忆 N 条** below your message to see what went to the model. Selected text becomes part of the conversation. Turning memory off or deleting an entry cannot withdraw text already sent. Start a fresh chat for a clean context.
 
+> [!TIP]
+> In English, Japanese and Korean, the app may miss phrases such as “remember this” or “don’t save this.” Use **记住一条** to save manually or the preview controls to skip memory. Before sending, check for **本轮不追加、不学习 · 点此恢复** to confirm that recall and learning are off for this turn.
+
 ### Save and review
 
 Create a memory with **新建记忆**, or long-press one of your messages and choose **记住一条**. Set its scope, type, fact key, expiry and pinning as needed. A fact key keeps only one version active. Search by keyword, tag or fact key. Filter by account, project, review queue or trash.
