@@ -1,0 +1,1881 @@
+{
+  "@@locale": "en",
+  "tool": "Tool",
+  "memoryToolSearch": "Search local memories",
+  "memoryToolRead": "Read a memory excerpt",
+  "memoryToolSuggest": "Suggest a memory for review",
+  "failed": "Failed",
+  "stopped": "Stopped",
+  "completed": "Done",
+  "running": "Running",
+  "unfinished": "Incomplete",
+  "serviceStarting": "Starting local service…",
+  "serviceRestarting": "Restarting local service…",
+  "serviceConnecting": "Connecting to local service…",
+  "serviceStartFailed": "Local service failed to start. Try again later.",
+  "serviceNotStarted": "Local service is offline. Tap Retry to start it.",
+  "serviceKeyUnavailable": "Couldn’t get local service credentials. Try again.",
+  "waitingForEngine": "Waiting for the engine…",
+  "engineStartupTimeout": "The engine took over 40 seconds to start. Try again.",
+  "restoringChat": "Restoring chat…",
+  "connectingChat": "Connecting to chat…",
+  "chatConnectionFailed": "Couldn’t connect to the chat. Try again.",
+  "restoreTurnFailed": "Couldn’t restore the last turn. Reopen the chat from your chat list.",
+  "engineReconnected": "Engine restarted and chat reconnected",
+  "chatOffline": "Chat disconnected. Return to the chat and retry.",
+  "restartFailed": "Restart failed · {p1}",
+  "@restartFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsFailed": "Couldn’t apply the setting · {p1}",
+  "@settingsFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "model": "Model",
+  "serviceKeyExpired": "Local credentials expired. Tap Retry to reconnect.",
+  "connectionTimeout": "Connection timed out. Try again.",
+  "payloadTooLarge": "Shorten the message or send attachments separately.",
+  "engineNotReady": "Port 8891 isn’t responding. Wait a few seconds and tap Retry. If this continues, check Runtime for engine errors.",
+  "memoryRestartNeeded": "Restart the engine to apply memory settings.",
+  "memoryLookupFailed": "Memory search unavailable. No memories will be added this turn.",
+  "memorySuggestions": "Memories to review · {p1}. Open Memory → Pending in the sidebar.",
+  "@memorySuggestions": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "otherAccountChat": "This chat belongs to another account. Start a new chat.",
+  "switchProjectFailed": "Couldn’t switch projects",
+  "chatNotReady": "Chat isn’t connected yet. Try again shortly.",
+  "boundProject": "Project for this chat",
+  "projectScopeInfo": "Without a project, only account memories are available. Project memories are limited to linked chats.",
+  "noProject": "No project",
+  "newProjectHint": "New project name, e.g. Mobile app",
+  "create": "Create",
+  "memory": "Memory",
+  "experienceWhenIdle": "Enable Smart Memory and wait for the current turn to finish.",
+  "draftBeforeExperience": "Your draft and attachments are safe. Finish the draft first or use this procedure in a new chat.",
+  "reviewExperience": "Check the saved procedure and task before sending.",
+  "enableSmartMemory": "Enable Smart Memory",
+  "disableSmartMemory": "Disable Smart Memory",
+  "enableMemoryDetails": "The engine will restart. Mobile chats can look up approved memories. Selected summaries and excerpts you allow are sent to the model and kept in the chat. You review each new suggestion.",
+  "disableMemoryDetails": "Restarting restores the engine’s built-in memory. Previously sent memories stay in old chats. Start a new chat to keep them separate.",
+  "cancel": "Cancel",
+  "restartNow": "Restart now",
+  "repeatFailed": "Can’t reuse this memory. Check the budget and whether it changed.",
+  "noAccountSave": "Sign in to save memories.",
+  "remembered": "Memory saved",
+  "memoriesThisTurn": "Memories used this turn",
+  "usedMemoryHelp": "About {p1} tokens including instructions and formatting. Each item below counts only the text. These memories stay in the chat history.",
+  "@usedMemoryHelp": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "estimatedMemory": "{p1} · ~{p2} tokens{p3}",
+  "@estimatedMemory": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      },
+      "p3": {
+        "type": "String"
+      }
+    }
+  },
+  "close": "Close",
+  "accountMismatch": "This chat uses a different account. Start a new chat.",
+  "messageTooLarge": "Message too large. Shorten the text or send images separately. Your draft is saved.",
+  "selectionNotAvailable": "Selected memory unavailable. Your draft is saved.",
+  "accountChanged": "Account changed. Check the account and resend.",
+  "memoryRefundFailed": "Couldn’t restore the memory budget. Check this turn’s references.",
+  "memoryChanged": "The selection changed. Review it before sending.",
+  "memoryUnavailable": "Memory is unavailable. Nothing will be added this turn.",
+  "repeatChanged": "The memory changed. Check the preview and resend.",
+  "experienceFailed": "Not sent. The saved procedure may have changed or exceeded the budget. Retry in a new chat for that project.",
+  "emptyFile": "This file is empty. Choose another file.",
+  "imageTooLarge": "Image exceeds the message limit",
+  "compressCopyHelp": "Create a smaller, still JPG copy and keep the original. If you attach the original as a file, the model may not see the image directly.",
+  "sendImagesSeparately": "Send images separately or attach originals as files. The model may not see images attached as files.",
+  "attachAsFile": "Attach as file",
+  "compressCopy": "Compress copy",
+  "compressedName": "{p1}-compressed.jpg",
+  "@compressedName": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "compressionTooLarge": "Still too large after compression. Send separately.",
+  "uploadMissingPath": "Upload returned no path",
+  "attachmentFailed": "Couldn’t attach file · {p1}",
+  "@attachmentFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "chatActionFailed": "{p1} chat failed · {p2}",
+  "@chatActionFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "open": "Open",
+  "waitForReply": "Wait for the reply to finish or tap Stop.",
+  "attaching": "Adding attachment. Please wait.",
+  "stopUnconfirmed": "Couldn’t confirm the engine stopped. Check the result. {p1}",
+  "@stopUnconfirmed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "compactIncomplete": "Context compaction incomplete",
+  "compactNoResult": "No compaction result yet. Check context usage.",
+  "requestFailed": "Request failed · {p1}",
+  "@requestFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "interruptedReply": "{p1}\n\n_(Reply interrupted · {p2})_",
+  "@interruptedReply": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "permissionReplyFailed": "Couldn’t send permission decision · {p1}",
+  "@permissionReplyFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "retry": "Retry",
+  "toolPermissionRequest": "Tool requests permission",
+  "requestNotAccepted": "The engine rejected the request",
+  "responseLimit": "Reply length limit reached",
+  "turnLimit": "Request limit reached for this turn",
+  "missingToolId": "Engine returned no tool call ID",
+  "answerNotReceived": "The engine hasn’t received your answer yet",
+  "permissionRequest": "Permission requested",
+  "jumpLatest": "Jump to latest",
+  "deletedStartNew": "Chat deleted. Tap to start a new chat.",
+  "chats": "Chats",
+  "commandsAndSkills": "Commands and skills",
+  "skills": "Skills",
+  "wirelessDebug": "Wireless debugging",
+  "connectors": "Connectors",
+  "feishuConnector": "Connectors · Feishu",
+  "chatNotReconnected": "Chat hasn’t reconnected yet",
+  "virtualDisplay": "Virtual display",
+  "commands": "Commands",
+  "compact": "Compact context",
+  "usage": "Usage",
+  "creditUsage": "Credit usage",
+  "appearance": "Appearance",
+  "runtime": "Runtime",
+  "newChat": "New chat",
+  "reconnectEngine": "Reconnect engine",
+  "chatCredits": "Chat total · {p1} credits",
+  "@chatCredits": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "modelSettings": "Model and parameters",
+  "modelListMissing": "No models yet. Send a message or reconnect the engine.",
+  "chooseModel": "Choose a model",
+  "availableCount": "{p1} available",
+  "@availableCount": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "images": "Images",
+  "reasoning": "Reasoning",
+  "switchFailed": "Couldn’t switch · {p1}",
+  "@switchFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "menu": "Menu",
+  "chat": "Chat",
+  "timeline": "Activity",
+  "stop": "Stop",
+  "stopping": "Stopping…",
+  "compacting": "Compacting context…",
+  "thinking": "Thinking…",
+  "writing": "Writing…",
+  "stepRunning": "Step {p1} · Running tool",
+  "@stepRunning": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "wechatLogin": "WeChat",
+  "companyLogin": "Company SSO",
+  "chinaAccount": "For China accounts",
+  "internationalAccount": "International accounts",
+  "enterpriseDomain": "Company domain",
+  "tencentOnly": "Tencent employees only",
+  "loginTitle": "Sign in to WorkBuddy",
+  "loginHint": "Choose an account type. You’ll return to the chat after sign-in.\nSign in here to avoid disconnecting when switching apps.",
+  "openingSignIn": "Opening sign-in…",
+  "signInHere": "Sign in here",
+  "browserSignIn": "Use system browser (not recommended)",
+  "diagnostics": "Diagnostics",
+  "selectedSite": "Selected site",
+  "loginDomain": "Sign-in domain",
+  "supportedSites": "Supported sites",
+  "engineError": "Engine error",
+  "signedInReconnect": "Already signed in? Reconnect",
+  "gettingSignInLink": "Getting sign-in link…",
+  "missingLoginUrl": "Engine returned no sign-in link · {p1}",
+  "@missingLoginUrl": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "emptyAuthUrl": "Empty authUrl",
+  "finishBrowserLogin": "Sign in with your browser, then return to WorkBuddy.",
+  "checkingSignIn": "Checking sign-in…",
+  "signInFailed": "Sign-in failed · {p1}",
+  "@signInFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "waitingForSignIn": "Waiting for sign-in{p1}",
+  "@waitingForSignIn": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "loginTimedOut": "Sign-in timed out. If you signed in, tap Reconnect below. Otherwise try signing in again.",
+  "emptyChatTitle": "What would you like to do today?",
+  "chatHistory": "Chat history",
+  "viewCommands": "View commands",
+  "memoriesUsed": "Memories · {p1} · ~{p2} tokens",
+  "@memoriesUsed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "compactedNote": "(Context compacted)",
+  "localCommandDone": "✓ Command ran locally. No text reply expected.",
+  "noResponse": "(No content returned)",
+  "answerLength": "Reply · {p1} chars",
+  "@answerLength": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "thoughtLength": "Reasoning · {p1} chars",
+  "@thoughtLength": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "runningStepsLeft": "Running · {p1} left",
+  "@runningStepsLeft": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallCount": "Tool calls · {p1}",
+  "@toolCallCount": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "localMemory": "Local memory",
+  "failureCount": "{p1} failed",
+  "@failureCount": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "secondsShort": "{p1}s",
+  "@secondsShort": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "stepCount": "Steps · {p1}",
+  "@stepCount": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "turnCredits": "{p1} credits this turn",
+  "@turnCredits": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "contextPercent": "Context {p1}%",
+  "@contextPercent": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "charCount": "{p1} chars",
+  "@charCount": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "stepNumber": "Step {p1}",
+  "@stepNumber": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "streaming": "Writing",
+  "interrupted": "Interrupted",
+  "contextCompacted": "Context compacted",
+  "charsAndState": "{p1} chars · {p2}",
+  "@charsAndState": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "reply": "Reply",
+  "noSteps": "No steps yet",
+  "engineOffline": "Can’t connect to engine\n{p1}",
+  "@engineOffline": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "startAnotherChat": "Start a new chat",
+  "memoryBudgetSkip": "Low memory budget · Tap to skip",
+  "memoryNoneSkip": "No memories added · Skip lookup and learning",
+  "memorySkipped": "Memory off this turn · Tap to restore",
+  "switchDraft": "Another draft available. Tap to switch.",
+  "addingAttachment": "Adding attachment",
+  "addAttachment": "Add attachment",
+  "uploadingAttachment": "Adding attachment…",
+  "composerHint": "Message or / for commands",
+  "attachmentHint": "What should I do with the attachment?",
+  "stopReply": "Stop reply",
+  "send": "Send",
+  "unknownError": "Unknown error",
+  "engineConnectionFailed": "Couldn’t connect to the engine",
+  "messageDisconnected": "Chat disconnected. Please reconnect.",
+  "previousBusy": "Still processing the last message",
+  "newChatFailed": "Couldn’t start a chat",
+  "missingEngineResult": "No result from the engine",
+  "invalidEngineResult": "Invalid response from engine",
+  "permissionEnded": "This permission request has ended",
+  "contextUsed": "Context used · {p1}%",
+  "@contextUsed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "dismissContext": "Dismiss context alert",
+  "memoryOffline": "Memory service didn’t respond",
+  "memoryInvalid": "Unexpected memory service response",
+  "projectsInvalid": "Unexpected project list response",
+  "core": "Core",
+  "preference": "Preference",
+  "project": "Project",
+  "procedure": "Procedure",
+  "shortTerm": "Short-term",
+  "projectLabel": "Project · {p1}",
+  "@projectLabel": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "accountScope": "This account",
+  "justNow": "Just now",
+  "minutesAgo": "{p1} min ago",
+  "@minutesAgo": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "hoursAgo": "{p1} hr ago",
+  "@hoursAgo": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "daysAgo": "{p1}d ago",
+  "@daysAgo": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "usedBefore": "{p1} used earlier · {p2}",
+  "@usedBefore": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "noRepeat": "No duplicates added",
+  "lowBudget": "Not enough budget left",
+  "willUse": "Using {p1}{p2} · ~{p3} tokens",
+  "@willUse": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      },
+      "p3": {
+        "type": "String"
+      }
+    }
+  },
+  "includesRepeat": " (incl. reused)",
+  "waitingEstimate": "{p1} selected · Estimating…",
+  "@waitingEstimate": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "reuse": "Use again",
+  "view": "View",
+  "previousMemories": "Previously used memories",
+  "selectedMemories": "Memories to include",
+  "referenceHelp": "Selected text goes to the model and stays in this chat. Matching versions and excerpts are added once by default. About {p1} of 1,000 tokens remain until compaction, including lookups. You can skip lookup and learning this turn.",
+  "@referenceHelp": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "removeReference": "Remove this item",
+  "itemTokenCost": "{p1}~{p2} tokens",
+  "@itemTokenCost": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "reusePrefix": "Reused · ",
+  "reuseCostHelp": "Using an earlier memory again counts toward the budget.",
+  "standaloneCost": "~{p1} tokens on its own",
+  "@standaloneCost": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "noBudget": "Over budget",
+  "viewMemoryPayload": "Preview the exact text sent to the model",
+  "currentProject": "Current project · {p1}",
+  "@currentProject": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "accountOnly": "None (account memories only)",
+  "changeProject": "Switch project",
+  "skipHelp": "Skipping also disables lookup. Earlier messages stay in this chat.",
+  "skipMemory": "Skip this turn",
+  "summaryRequired": "Enter a summary",
+  "chooseProjectFirst": "Select a project at the top of Memory first.",
+  "factKeyExists": "Fact key already in use",
+  "replaceFact": "“{p1}” is used by\n{p2}\n\nReplace it? The old version will stay in history.",
+  "@replaceFact": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "overwrite": "Replace",
+  "saveFailed": "Couldn’t save",
+  "saveFailedDetails": "Save failed · {p1}",
+  "@saveFailedDetails": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "editMemory": "Edit memory",
+  "addMemory": "Add memory",
+  "memorySummary": "Summary sent to the model",
+  "sharedBody": "Text (relevant excerpts only)",
+  "privateBody": "Text or notes (device only)",
+  "allowExcerpts": "Allow relevant excerpts",
+  "allowExcerptsHint": "Previews and model searches can include relevant excerpts. When off, only the summary is shared.",
+  "tagsHint": "Tags separated by commas, e.g. build,ARM64",
+  "factKeyHint": "Optional unique key, e.g. build.target_abi",
+  "procedureHelp": "Before using a saved procedure, check the current screen and app version.",
+  "procedureGoal": "Goal",
+  "preconditions": "Starting screen or conditions",
+  "procedureSteps": "One step per line. Describe controls instead of using fixed coordinates.",
+  "successCriteria": "How to verify success",
+  "optionalPackage": "App package name (optional)",
+  "version": "Version",
+  "type": "Type",
+  "scope": "Scope",
+  "projectUnset": "Project (not selected)",
+  "expiry": "Expires",
+  "neverExpires": "Never",
+  "sevenDays": "7 days",
+  "thirtyDays": "30 days",
+  "ninetyDays": "90 days",
+  "pin": "Pin",
+  "saving": "Saving…",
+  "save": "Save",
+  "globalScope": "Global",
+  "namedProject": "Project {p1}",
+  "@namedProject": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "legacyFound": "Older memory files found",
+  "legacyFoundInfo": "Found {p1} Markdown files that haven’t been imported from {p2} (~{p3} KB total).\n\nChoose which to import into your account or current project. Original files stay unchanged.",
+  "@legacyFoundInfo": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      },
+      "p3": {
+        "type": "String"
+      }
+    }
+  },
+  "later": "Later",
+  "reviewFiles": "Review",
+  "signInRequired": "Sign in to your WorkBuddy account first.",
+  "projectsLoadFailed": "Couldn’t load projects. Try again.",
+  "projectSwitchRetry": "Couldn’t switch projects. Try again.",
+  "switchError": "Couldn’t switch",
+  "chatProject": "Current chat’s project",
+  "saved": "Saved",
+  "moveToTrash": "Move to trash",
+  "trashDescription": "“{p1}”\nThis won’t be used while in the trash. You can restore it later.",
+  "@trashDescription": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "trashAction": "Move to trash",
+  "deleteFailedDetails": "Delete failed · {p1}",
+  "@deleteFailedDetails": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "restoreFailed": "Couldn’t restore",
+  "deleteForever": "Delete permanently",
+  "deleteIrreversible": "“{p1}” will be permanently deleted. This can’t be undone.",
+  "@deleteIrreversible": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "noMemoriesToExport": "No memories to export",
+  "memoryExport": "Export memories · {p1}",
+  "@memoryExport": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "exportFailed": "Export failed · {p1}",
+  "@exportFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "signInToImport": "Sign in to import memories.",
+  "legacyScanFailed": "Couldn’t scan old files · {p1}",
+  "@legacyScanFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "noLegacyFiles": "No older Markdown memory files found",
+  "importLegacy": "Import old memory files",
+  "legacyDetails": "Originals are preserved and duplicates skipped. Select files with actual text. Importing just the index won’t fetch linked files.",
+  "importAccount": "This account",
+  "importNoProject": "Current project (none)",
+  "importProject": "Import to {p1}",
+  "@importProject": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "legacyFileInfo": "{p1}  ·  {p2}  ·  {p3} bytes{p4}{p5}",
+  "@legacyFileInfo": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      },
+      "p3": {
+        "type": "String"
+      },
+      "p4": {
+        "type": "String"
+      },
+      "p5": {
+        "type": "String"
+      }
+    }
+  },
+  "tooLargeSkipped": "  ·  Too large, skipped",
+  "imported": "  ·  Imported",
+  "importSelected": "Import ({p1})",
+  "@importSelected": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "importSummary": "Imported {p1}. Skipped {p2} due to duplicates, changed files, sensitive content or read errors.",
+  "@importSummary": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "importFailed": "Import failed · {p1}",
+  "@importFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "smartMemoryLocal": "Smart Memory on this device",
+  "smartMemoryInfo": "Chats can use approved memories on demand. Excerpts sent to the model stay in the chat. Review suggestions under Pending.",
+  "smartMemoryOff": "Smart Memory is off. The engine can use its own memory. Chat history stays intact.",
+  "selectCreate": "Choose or create",
+  "searchMemory": "Search text, tags or fact keys",
+  "all": "All",
+  "pendingCount": "Pending {p1}",
+  "@pendingCount": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pending": "Pending",
+  "allProjects": "All projects",
+  "currentProjectOnly": "Current project",
+  "trash": "Trash",
+  "allTypes": "All types",
+  "newMemory": "New memory",
+  "importOld": "Import files",
+  "exportAction": "Export",
+  "memoryCounts": "Total {p1}{p2}{p3}{p4}",
+  "@memoryCounts": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      },
+      "p3": {
+        "type": "String"
+      },
+      "p4": {
+        "type": "String"
+      }
+    }
+  },
+  "pendingSuffix": " · Pending {p1}",
+  "@pendingSuffix": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "trashSuffix": " · Trash {p1}",
+  "@trashSuffix": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "loadingSuffix": " · Loading…",
+  "trashEmpty": "Trash is empty",
+  "noSuggestions": "No suggestions yet. Say “Remember…” or “From now on…”, give a correction, or confirm that a procedure worked.",
+  "noMemories": "Tap New memory, long-press a message and choose Remember, or import Markdown files.",
+  "timesSeen": "Occurrences · {p1}",
+  "@timesSeen": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "approveAndSave": "Approve and save",
+  "edit": "Edit",
+  "ignore": "Ignore",
+  "approvedSaved": "Approved and saved",
+  "approvalFailed": "Couldn’t approve",
+  "approvalError": "Couldn’t approve · {p1}",
+  "@approvalError": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "suggestionIgnored": "Suggestion ignored",
+  "ignoreFailed": "Couldn’t ignore suggestion",
+  "ignoreError": "Couldn’t ignore suggestion · {p1}",
+  "@ignoreError": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "enableProcedureFirst": "Enable Smart Memory and this procedure first.",
+  "procedureNeedsProject": "Use this procedure in a new chat for the same project.",
+  "procedureDraft": "Follow saved procedure #{p1} for {p2}.\nCheck the current screen before starting. Verify the success criteria and report the result.",
+  "@procedureDraft": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "actionFailed": "Action failed",
+  "verifiedOk": "Verified · {p1} successful in total",
+  "@verifiedOk": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "autoDisabled": "Disabled after {p1} failures in a row. Review the steps.",
+  "@autoDisabled": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "verifiedFailed": "Verification failed · {p1} in a row",
+  "@verifiedFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "actionError": "Action failed · {p1}",
+  "@actionError": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "fromChat": "From chat",
+  "fromLegacy": "From older files",
+  "importAction": "Import",
+  "manual": "Manual",
+  "expired": "Expired",
+  "validUntil": "Until {p1}",
+  "@validUntil": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "successStats": "Successes {p1} · Recent failures {p2}",
+  "@successStats": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "disabled": "Disabled",
+  "pinned": "Pinned",
+  "restore": "Restore",
+  "fillProcedure": "Insert procedure and review before sending",
+  "verified": "Verified",
+  "verificationFailed": "Verification failed",
+  "unpin": "Unpin",
+  "pinAction": "Pin",
+  "enable": "Enable",
+  "disable": "Disable",
+  "legacyFiles": "Original Markdown memory files",
+  "newMarkdown": "New .md",
+  "refresh": "Refresh",
+  "oldMemoryError": "Couldn’t read old memories · {p1}",
+  "@oldMemoryError": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "loading": "Loading…",
+  "legacyEmpty": "No older memory files",
+  "fileByteCount": "{p1} bytes · {p2}",
+  "@fileByteCount": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "newMemoryFileName": "New memory.md",
+  "newMemoryFile": "New memory file",
+  "markdownNameHint": "Filename must end in .md",
+  "saveInProjectFolder": "Use project folder ({p1})",
+  "@saveInProjectFolder": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "globalFolderHint": "Leave unchecked to use the global folder",
+  "createAction": "Create",
+  "invalidFileName": "Filename can’t contain / or ..",
+  "fileCreated": "Created {p1}",
+  "@fileCreated": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "creationFailed": "Couldn’t create · {p1}",
+  "@creationFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteMemoryFile": "Delete memory file",
+  "deleteFileConfirm": "Delete {p1}? This can’t be undone.",
+  "@deleteFileConfirm": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "delete": "Delete",
+  "deleted": "Deleted",
+  "readFailedNoSave": "Read failed. Saving is disabled to protect the original file. {p1}",
+  "@readFailedNoSave": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "allowOnce": "Allow once",
+  "deny": "Deny",
+  "allowAlways": "Always allow",
+  "denyAlways": "Always deny",
+  "denyExitPlan": "Deny and exit plan",
+  "needsPermission": "Permission needed",
+  "confirmPermission": "Choose “{p1}”? The engine may remember this decision and stop asking for similar actions.",
+  "@confirmPermission": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "confirmAction": "Confirm “{p1}”",
+  "@confirmAction": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "back": "Back",
+  "cancelAction": "Cancel action",
+  "questionNumber": "Question {p1}",
+  "@questionNumber": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "multipleOrMore": "Choose one or more options and add a note if needed.",
+  "singleOrCustom": "Choose one or write your own answer.",
+  "questionLabel": "Question {p1}",
+  "@questionLabel": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "customAnswer": "Type your own answer",
+  "answerNeeded": "Your answer is needed",
+  "answerDeliveryFailed": "Couldn’t send. Your answer is saved. Try again.",
+  "skip": "Skip",
+  "submit": "Submit",
+  "invalidGatewayPath": "Invalid gateway path",
+  "deleteFailed": "Couldn’t delete",
+  "confirmOverwrite": "A file with this name exists. Confirm replacement.",
+  "virtualDisplayFailed": "Virtual display action failed",
+  "pasteFullCallback": "Paste the entire local callback URL, including code and state.",
+  "uploadHttpFailure": "Upload failed · HTTP {p1} · {p2}",
+  "@uploadHttpFailure": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteChat": "Delete chat",
+  "deleteChatWarning": "“{p1}” will be deleted from the engine. This can’t be undone.",
+  "@deleteChatWarning": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "deletedName": "Deleted {p1}",
+  "@deletedName": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "chatReadError": "Couldn’t load chats · {p1}",
+  "@chatReadError": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "chatsEmpty": "No chats yet",
+  "untitled": "Untitled",
+  "restartAppLater": "Engine didn’t respond. Restart the app later.",
+  "installedName": "Installed {p1}",
+  "@installedName": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "installFailed": "Installation failed · {p1}",
+  "@installFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "uninstalledName": "Uninstalled {p1}",
+  "@uninstalledName": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "uninstallFailed": "Uninstall failed · {p1}",
+  "@uninstallFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "localSkills": "On device",
+  "market": "Marketplace",
+  "loadError": "Couldn’t load · {p1}",
+  "@loadError": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "noSkills": "No skills installed",
+  "official": "Official",
+  "team": "Team",
+  "searchSkills": "Search names or descriptions ({p1})",
+  "@searchSkills": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "noResults": "No results",
+  "enabled": "Enabled",
+  "installedDisabled": "Installed, disabled",
+  "install": "Install",
+  "uninstall": "Uninstall",
+  "saveInProject": "Use this project ({p1})",
+  "@saveInProject": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "globalMemoryHint": "Leave unchecked for global memory",
+  "deleteMemory": "Delete memory",
+  "memoryReadError": "Couldn’t read memories · {p1}",
+  "@memoryReadError": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "memoryFilesEmpty": "No memory files yet",
+  "failureReason": "Failed · {p1}",
+  "@failureReason": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "wirelessSetupSteps": "If Settings didn’t open, go to Settings → System → Developer options manually.\n1. Enable Wireless debugging.\n2. Tap Pair device with pairing code to see a six-digit code.\n3. Leave the dialog open, return here and tap Scan again, then Pair and connect.",
+  "developerSettingsError": "Couldn’t open Developer options. Go to Settings → System → Developer options. {p1}",
+  "@developerSettingsError": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pairingPortHint": "{p1}\n\nThe pairing port is advertised only while the pairing code dialog is open in Developer options → Wireless debugging.",
+  "@pairingPortHint": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pairNotificationReady": "Pairing notification is ready",
+  "noAdbService": "{p1}No ADB service found.\n1. Check Wireless debugging and the Wi-Fi connection.\n2. Open Pair device with pairing code and leave it open.\n3. Return here and tap Scan again.\n4. If needed, enter both ports manually. The dialog shows the pairing port. The main Wireless debugging screen shows the connection port.",
+  "@noAdbService": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "discoveryError": "Scan failed · {p1}\n\n",
+  "@discoveryError": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "connectionPortFound": "Found connection port {p1}. If paired, tap Connect only. Otherwise open the pairing code dialog first.",
+  "@connectionPortFound": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pairPortFound": "Found pairing port {p1}. Enter the six-digit code and tap Pair and connect.",
+  "@pairPortFound": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "adbPairedConnected": "Wireless ADB paired and connected",
+  "adbConnected": "Wireless ADB connected",
+  "adbCheckPort": "Wireless ADB offline. Check the ports.",
+  "status": "Status",
+  "notLoaded": "Not loaded",
+  "autoDiscovery": "Auto-discovery",
+  "portsAutoUpdate": "Running (ports update automatically)",
+  "notStarted": "Not started",
+  "connect": "Connect",
+  "connected": "Connected",
+  "disconnected": "Disconnected",
+  "pairingPort": "Pairing port",
+  "connectionPort": "Connection port",
+  "lastError": "Last error",
+  "discoveryProblem": "Scan error",
+  "portInfo": "Wireless debugging advertises the connection port. Open the pairing code dialog to detect the pairing port. If needed, enter the digits after the colon. Clear the fields and tap elsewhere to resume automatic updates.",
+  "pairingCode": "Six-digit pairing code",
+  "avoidSwitching": "Prefer to stay in Settings?",
+  "notificationPairHelp": "Tap below to show a notification. Pull down the notification shade, enter the six-digit code under Wireless debugging and send. Pairing, port discovery and connection run automatically.",
+  "pairViaNotification": "Enter code in notification",
+  "processing": "Working…",
+  "scanAgain": "Scan again",
+  "pairAndConnect": "Pair and connect",
+  "connectOnly": "Connect only",
+  "testIdentity": "Test id",
+  "noResult": "No result returned",
+  "disconnect": "Disconnect",
+  "disconnectFailed": "Couldn’t disconnect",
+  "adbDisconnected": "Wireless ADB disconnected",
+  "openDeveloperOptions": "Open Developer options",
+  "startFailed": "Couldn’t start",
+  "stopFailed": "Couldn’t stop",
+  "displayStillRunning": "The virtual display is still running. Tap Stop again.",
+  "displayNotReady": "Virtual display isn’t ready. Refresh status or start again.",
+  "keyFailed": "Key press failed · {p1}",
+  "@keyFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "launchFailed": "Couldn’t open app",
+  "launchError": "Couldn’t open app · {p1}",
+  "@launchError": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "inputError": "Couldn’t enter text · {p1}",
+  "@inputError": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "tapCoordinates": "Tap ({p1}, {p2})",
+  "@tapCoordinates": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "tapError": "Tap failed · {p1}",
+  "@tapError": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "serviceRunning": "Running",
+  "display": "Display",
+  "displayNotCreated": "(Service running, display not created)",
+  "identity": "Identity",
+  "resolution": "Resolution",
+  "error": "Error",
+  "displayRequirements": "A virtual display needs root, Shizuku in root mode, or connected wireless ADB. Check the current option in Runtime.",
+  "start": "Start",
+  "refreshScreenshot": "Refresh image",
+  "refreshStatus": "Refresh status",
+  "home": "Home",
+  "recentApps": "Recents",
+  "launchApp": "Open app",
+  "enterText": "Enter text",
+  "inputContent": "Text to enter",
+  "inputAction": "Type",
+  "displayTapHint": "Tap the preview to tap the same spot on the virtual display.",
+  "refreshToRetry": "Couldn’t capture the screen. Refresh the image.",
+  "automatic": "Auto",
+  "wirelessAdbShort": "Wireless ADB",
+  "appOnly": "App only",
+  "copiedItem": "Copied {p1}",
+  "@copiedItem": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "restartToApply": "Restart the engine to apply the change.",
+  "rootAcquired": "Root access granted. Restart the engine to apply.",
+  "rootUnavailable": "No root access. Check whether su is installed and permission was granted.",
+  "rootFailed": "Couldn’t enable root · {p1}",
+  "@rootFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "permissionError": "Permission request failed · {p1}",
+  "@permissionError": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "shizukuOpenError": "Couldn’t open Shizuku · {p1}",
+  "@shizukuOpenError": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "grantFailed": "Request failed · {p1}",
+  "@grantFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "privilegeChannel": "Access method",
+  "engine": "Engine",
+  "notRunning": "Stopped",
+  "wirelessAdb": "Wireless ADB",
+  "localService": "Local service",
+  "notCreated": "Not created",
+  "engineFailure": "Engine error",
+  "restartEngine": "Restart engine",
+  "webConsolePass": "Web console passcode",
+  "localConsole": "Local web console",
+  "webConsolePassHelp": "Open http://127.0.0.1:{p1}/ in a browser on this device and paste the passcode when prompted. Keep it private. Anyone with it can access your chats and control your phone.\n\nA new passcode expires in 30 minutes and immediately invalidates the previous one.",
+  "@webConsolePassHelp": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "generateCopy": "Generate and copy",
+  "emptyPass": "Empty passcode",
+  "consoleExpiry": "Console passcode valid for 30 minutes",
+  "generateCopyFailed": "Couldn’t generate or copy the passcode. Try again.",
+  "enableRoot": "Enable root",
+  "startupMode": "Startup mode",
+  "startupHelp": "Auto tries Shizuku first, then root, then the app’s own permissions. If you choose root, tap Allow in Magisk. Restart the engine to apply changes.",
+  "notInstalled": "Not installed",
+  "grantedUid": "Authorized (UID {p1})",
+  "@grantedUid": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "runningNotGranted": "Running, permission needed",
+  "serviceNotConnected": "Disconnected. The service may be off or missing permission.",
+  "installAndStart": "After installation, start the service with root or wireless debugging, then return here to grant access.",
+  "serviceReady": "The service is running and ready.",
+  "grantService": "The service is running. Grant this app access to use it.",
+  "shizukuGuide": "Open Shizuku and start the service using root or wireless debugging. Return here and tap Authorize. Restart this app after granting access to connect to Shizuku.",
+  "authorize": "Authorize",
+  "openShizuku": "Open Shizuku",
+  "recheckService": "Check again",
+  "aiBrain": "AI integration",
+  "copyBaseUrl": "Copy base_url",
+  "copyApiKey": "Copy api_key",
+  "copyFullConfig": "Copy full configuration",
+  "integrationConfig": "Connection settings",
+  "integrationGuide": "In twoyi (Mobilerun), enter the two lines above under Brain → Custom OpenAI to use the WorkBuddy account and models on this phone. Supports OpenAI Chat Completions via GET /v1/models and POST /v1/chat/completions, including streaming.",
+  "systemPerms": "System permissions",
+  "internetAccess": "Internet access",
+  "autoGranted": "Granted at installation",
+  "notGranted": "Not granted",
+  "externalStorage": "External storage",
+  "fullStorage": "Enabled (read and write all files)",
+  "appStorage": "Off (app directory only)",
+  "notifications": "Notifications",
+  "authorized": "Granted",
+  "unauthorized": "Not granted",
+  "allFilesAccess": "Allow all files",
+  "requestNotifications": "Enable notifications",
+  "refreshPermissions": "Refresh permissions",
+  "allFilesGuide": "On Android 13 and later, writing to /sdcard requires All files access in system settings. Open settings with the button above, grant access, then return and refresh permissions.",
+  "notRecorded": "Not recorded",
+  "today": "Today",
+  "pastWeek": "Last 7 days",
+  "total": "Total",
+  "usageSummary": "Turns · {p1}. Stored only on this device. Clearing app data resets the totals.",
+  "@usageSummary": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "byModel": "By model",
+  "turnCount": "Turns · {p1}",
+  "@turnCount": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "recent": "Recent",
+  "noUsage": "No usage yet",
+  "followSystem": "System default",
+  "light": "Light",
+  "dark": "Dark",
+  "accentColor": "Accent color",
+  "brightness": "Appearance",
+  "lightNote": "Some dividers may be subtle in light mode. The design is currently optimized for dark mode.",
+  "askEveryTime": "Always ask",
+  "acceptEdits": "Auto-approve edits",
+  "planOnly": "Read-only plan",
+  "smartApproval": "Smart approval",
+  "neverAsk": "Don’t ask",
+  "allowAll": "Allow all",
+  "fullControl": "Full control",
+  "parentSession": "Defer to parent chat",
+  "minimal": "Minimal",
+  "low": "Low",
+  "medium": "Medium",
+  "high": "High",
+  "veryHigh": "Very high",
+  "maximum": "Maximum",
+  "modelDefault": "Model default",
+  "sandboxEnv": "Sandbox",
+  "localEnv": "This device",
+  "agentPermissions": "Agent permissions",
+  "thinkingDepth": "Reasoning effort",
+  "parallelTasks": "Parallel tasks",
+  "startForConfig": "Start a chat to load engine settings.",
+  "approvalHelp": "Choose when the agent asks before acting.",
+  "waitingCommands": "Waiting for the engine’s command list",
+  "commandsHelp": "Start a chat to receive available_commands_update from the engine.\nAll agent commands and skills will appear here.",
+  "commandCount": "Items · {p1}. Tap to send to the engine.",
+  "@commandCount": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "command": "Command",
+  "builtIn": "Built-in",
+  "parameterLabel": "Arguments · {p1}",
+  "@parameterLabel": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "feishuReadFailed": "Couldn’t read Feishu settings",
+  "keepBlank": "{p1} (leave blank to keep)",
+  "@keepBlank": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "feishuDisabled": "Feishu is off. Your settings and credentials are saved.",
+  "feishuSavedNow": "Saved and enabled. Changes apply to your next message in this chat.",
+  "feishuSaved": "Feishu connector saved and enabled",
+  "feishuRestart": "{p1}. The engine isn’t ready. Tap Restart engine under Runtime.",
+  "@feishuRestart": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "feishuReconnect": "{p1}. The engine started but the chat didn’t resume. Tap Reconnect in the sidebar.",
+  "@feishuReconnect": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "feishuFirstRestart": "{p1}. The engine restarted automatically for the first connection.",
+  "@feishuFirstRestart": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "clearFeishu": "Clear Feishu credentials?",
+  "clearFeishuWarning": "This turns off the connector and removes the app credentials, personal authorization, scopes and callback URL stored on this phone. You’ll need to set it up again. To pause it, choose Turn off connector.",
+  "confirmClear": "Clear",
+  "feishuCleared": "All Feishu credentials cleared",
+  "copiedLabel": "Copied {p1}",
+  "@copiedLabel": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "enterAppId": "Enter your Feishu App ID first",
+  "enterAppSecret": "Enter your Feishu App Secret first",
+  "authOpenFailed": "Couldn’t open authorization page",
+  "browserAuth": "Browser opened. Return to the app after authorizing to refresh this panel.",
+  "feishuAuthSaved": "Authorized. Tap Save and enable to use Feishu tools.",
+  "switchedToUser": "Switched to your personal account",
+  "authNextMessage": "Authorized as {p1}. Applies to your next message.",
+  "@authNextMessage": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "authAs": "Authorized as {p1}",
+  "@authAs": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "invalidCode": "Invalid authorization code",
+  "feishu": "Feishu",
+  "disabledState": "Off",
+  "personalAccount": "You ({p1})",
+  "@personalAccount": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "appBot": "Bot (app account)",
+  "mcpEndpoint": "MCP endpoint",
+  "blankField": "(empty)",
+  "feishuTools": "{p1} tools for messages, groups, Docs and Base",
+  "@feishuTools": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "redirectUri": "Redirect URL",
+  "lastAuthFailed": "Last authorization failed. {p1}",
+  "@lastAuthFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "feishuRequires": "Enter both App ID and App Secret to enable.",
+  "personalAuthSaved": "Personal authorization saved. Tap Save and enable to start.",
+  "feishuCustom": "Feishu custom app",
+  "configured": "Configured",
+  "notConfigured": "Not configured",
+  "feishuSteps": "1. Create a custom enterprise app on the developer platform.\n2. Paste the App ID and App Secret below.\n3. Add the redirect URL above to the allowlist, including the exact port.",
+  "openPlatform": "Open developer platform",
+  "credentialsInfo": "Credentials and basic info",
+  "blankToKeep": "Saved. Leave blank to keep.",
+  "secretPlaceholder": "Enter and save. Value stays hidden.",
+  "authScopes": "Permission scopes",
+  "scopeHint": "Copy permission identifiers from Permissions on the developer platform, separated by spaces. Leave blank for defaults.",
+  "allowlistUri": "Allowlisted redirect URL (optional)",
+  "blankToReset": "Leave blank for this device’s callback URL",
+  "testWillSave": "Testing or authorizing saves your changes and keeps the connector’s current on/off state.",
+  "saveAndEnable": "Save and enable",
+  "testConnection": "Test connection",
+  "disableConnector": "Turn off connector",
+  "clearCredentials": "Clear credentials",
+  "restartingForConfig": "Restarting the engine to apply changes…",
+  "userAuth": "Personal authorization",
+  "userAccessNote": "Tools act as you. They can read your private Docs and send messages in your name.",
+  "botAccessNote": "Without authorization the bot can only access resources in groups it joins. If you authorize it, tools can read your private Docs and send messages as you.",
+  "authorizeFeishu": "Authorize with Feishu",
+  "revokeAuth": "Sign out",
+  "hidePaste": "Hide manual entry",
+  "pasteCallback": "Paste callback URL manually",
+  "callbackHelp": "If the browser can’t open the local callback page after authorization, paste the full URL including code and state here within 5 minutes of starting authorization.",
+  "callbackLabel": "Paste full callback URL",
+  "userToken": "User token (optional)",
+  "tokenHint": "Leave blank to keep the current account. Sign out to switch to the bot.",
+  "connectionOk": "Connected",
+  "connectionFailed": "Connection failed",
+  "botGroups": "Account · {p1}\nGroups with this bot · {p2}{p3}",
+  "@botGroups": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      },
+      "p3": {
+        "type": "String"
+      }
+    }
+  },
+  "feishuInfo": "How it works\n· Through MCP, the AI can use 16 Feishu tools to send messages and work with documents and tables.\n· Changes to credentials apply on the next message. Only the first connection restarts the engine automatically.\n· Tool calls are approved automatically. The AI can take multiple steps without asking for confirmation.\n· For the app account, grant scopes such as im:chat:readonly, im:message, docx:document and bitable:app, publish the app version and invite the bot to the group.\n· Credentials are stored only in this app’s private directory on this phone.",
+  "mistBlue": "Mist blue",
+  "indigo": "Indigo",
+  "duskPurple": "Dusk violet",
+  "turquoise": "Turquoise",
+  "amber": "Amber",
+  "graphite": "Graphite",
+  "language": "Language",
+  "languageScope": "Changes menus and task notifications. Chat messages and model replies stay in their original language.",
+  "languageSaveFailed": "Couldn’t save the language setting. Try again.",
+  "listSeparator": ", ",
+  "labelSeparator": ": ",
+  "reasonLegacy": "Imported file excerpt",
+  "reasonBody": "Related excerpt",
+  "reasonTag": "Matching tag",
+  "reasonRecent": "Recently updated",
+  "reasonVerified": "Verified",
+  "reasonVersionUnknown": "Unknown version",
+  "reasonManuallySelected": "Selected manually",
+  "reasonReused": "Reused this turn",
+  "reasonExplicit": "You asked to remember this",
+  "reasonFuture": "Possible long-term preference",
+  "reasonCorrection": "Possible correction. Confirm to keep it.",
+  "reasonProject": "Decision in a project chat",
+  "reasonSuggested": "Suggested from your message. Awaiting approval.",
+  "reasonTerms": "Keywords · {p1}",
+  "@reasonTerms": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "reasonFact": "Fact key · {p1}",
+  "@reasonFact": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "reasonPackage": "Package · {p1}",
+  "@reasonPackage": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "reasonVersion": "Version · {p1}",
+  "@reasonVersion": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "reasonSeen": "Repeated preference · {p1} mentions",
+  "@reasonSeen": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "reasonSimilar": "Repeated preference · {p1}% similarity",
+  "@reasonSimilar": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "reasonSuccess": "You confirmed the result after {p1} successful tool calls.",
+  "@reasonSuccess": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "reasonSensitive": "Sensitive actions still require the applicable permissions each time.",
+  "reasonCoordinates": "Absolute coordinates removed. Only the steps are kept.",
+  "accountOrSessionRequired": "Account or chat missing",
+  "chatOwnedByOther": "This chat belongs to a different account. Start a new chat.",
+  "unknownProject": "Project unavailable for this account",
+  "projectLocked": "This chat already has a project or memory references. Start a new chat to select a project.",
+  "missingChat": "Chat not found",
+  "unknownAccount": "Account not recognized",
+  "projectRequired": "Enter a project name",
+  "missingSession": "No current chat",
+  "memoryNotFound": "Memory not found",
+  "sensitiveMemory": "Not saved. This may contain credentials, verification codes, tokens or card numbers.",
+  "projectForAccount": "Select a project under the current account",
+  "revisionUnavailable": "Couldn’t read the previous version",
+  "memoryDeleted": "Memory no longer exists",
+  "memoryModified": "This memory changed. Open it again.",
+  "restoreBeforeEditing": "Restore this memory before editing it",
+  "ignoredCandidate": "This suggestion was dismissed and can’t be edited",
+  "duplicateFact": "Another memory uses this fact key",
+  "restoreConflict": "An active memory already has this key. Resolve the conflict before restoring.",
+  "procedureChanged": "This procedure has changed",
+  "onlyProcedure": "Only saved procedures can be verified",
+  "cannotVerify": "Can’t verify in the current state",
+  "loginFirst": "Sign in first",
+  "memoryTooMany": "Up to 5 memories per turn",
+  "memoryBudgetType": "Category budget exceeded",
+  "enginePortBusy": "Port 8891 is in use by another process.",
+  "engineProcessFailed": "Engine process failed to start",
+  "engineTimeout": "Engine didn’t start within 40 seconds.",
+  "engineAuthFailed": "Engine started, but local authentication failed.",
+  "noPrivilege": "None",
+  "privAdb": "Wireless ADB (shell)",
+  "skillUnavailable": "Skill not found. Refresh and try again.",
+  "managePlugin": "Manage this skill by enabling or uninstalling its plugin in the marketplace.",
+  "imageBudget": "Too many images in one message. Send them separately.",
+  "imageFailed": "Image compression failed. Attach it as a file or send separately.",
+  "stopCheck": "Couldn’t confirm the engine stopped. Check the result.",
+  "chatCreateError": "Can’t start a chat",
+  "chatBeforeSettings": "Start a chat before changing settings",
+  "chatBeforeModel": "Start a chat before switching models",
+  "chatChanged": "The current chat changed. Send again.",
+  "reconnectChat": "Chat isn’t ready. Reconnect.",
+  "permissionsChanged": "Memory permissions changed. Review them and resend.",
+  "replyLost": "Reply interrupted. Reconnect and try again.",
+  "promptTooLong": "The message or image is too large. Reduce its size and try again.",
+  "replyTimedOut": "Reply timed out. Reconnect and try again.",
+  "stopUnknown": "Stop not confirmed",
+  "requestExpired": "This request has ended",
+  "resumeMismatch": "Restored chat doesn’t match your selection",
+  "emptyEngineReply": "Empty engine response",
+  "gatewayAddressInvalid": "Invalid local gateway address",
+  "connectorSaveFailed": "Couldn’t save connector settings",
+  "missingAppCredentials": "Enter your App ID and App Secret",
+  "connectorNotReady": "Connector disabled or credentials missing",
+  "gatewayStopped": "Gateway is not running",
+  "badAppId": "Use an App ID starting with cli_ and about 16 lowercase letters or digits.",
+  "badIdNotSaved": "Not saved. Enter the App ID starting with cli_ and about 16 lowercase letters or digits. Keep the App Secret in its own field.",
+  "localCallbackRequired": "Use this device’s address with the current callback port",
+  "connectorActionFailed": "Connector operation failed",
+  "rootUnavailableDetails": "No root access. Check that su is installed and permission was granted.",
+  "displayPrivRequired": "Virtual display requires root, Shizuku in root mode or a wireless ADB connection.",
+  "displayTimeout": "Virtual display startup timed out",
+  "attachmentSaveFailed": "Couldn’t save attachment",
+  "legacyMissing": "Memory file not found",
+  "legacyChanged": "File changed while reading. Open it again.",
+  "legacyTooLarge": "File exceeds 64 KB. Use a file viewer to read it.",
+  "memoryServiceUnavailable": "Local memory lookup didn’t finish",
+  "legacyLimit": "Content exceeds 64 KB",
+  "wrongAccount": "Account mismatch",
+  "memoryKeyMissing": "Missing ID",
+  "invalidState": "Invalid state",
+  "memoryScopeWrong": "Project scope mismatch",
+  "staleRef": "Reference history changed",
+  "unknownMode": "Unknown scope",
+  "disabledOrRemoved": "Disabled or deleted",
+  "revisionChanged": "Version changed",
+  "noSessionId": "Missing chat ID",
+  "noMessageId": "Missing message ID",
+  "missingApproval": "Missing request ID",
+  "noAcpId": "Missing ACP connection ID",
+  "failureHttp": "Request failed (HTTP {p1}). Reconnect and try again.",
+  "@failureHttp": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "unknownStopHttp": "Stop not confirmed (HTTP {p1})",
+  "@unknownStopHttp": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "nodeMissing": "Node runtime not found · {p1}",
+  "@nodeMissing": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "engineMissing": "Engine script not found · {p1}",
+  "@engineMissing": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "engineStartError": "Couldn’t start. {p1}",
+  "@engineStartError": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  }
+}

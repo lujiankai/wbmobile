@@ -39,7 +39,7 @@ import java.util.TimeZone;
  */
 final class MemoryStore {
     private static final String DB_NAME = "wb_memory.db";
-    private static final int DB_VER = 4;
+    private static final int DB_VER = 5;
 
     private static final String[] DDL = {
             "CREATE TABLE IF NOT EXISTS memories ("
@@ -53,7 +53,7 @@ final class MemoryStore {
                     + "created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, expires_at INTEGER, last_used_at INTEGER, deleted_at INTEGER,"
                     + "candidate_reason TEXT NOT NULL DEFAULT '', evidence TEXT NOT NULL DEFAULT '', goal TEXT NOT NULL DEFAULT '',"
                     + "preconditions TEXT NOT NULL DEFAULT '', steps TEXT NOT NULL DEFAULT '', success_criteria TEXT NOT NULL DEFAULT '',"
-                    + "review_note TEXT NOT NULL DEFAULT '', last_verified_at INTEGER)",
+                    + "review_note TEXT NOT NULL DEFAULT '', last_verified_at INTEGER, share_body INTEGER NOT NULL DEFAULT 0)",
             "CREATE INDEX IF NOT EXISTS ix_mem_owner ON memories(owner_id, state)",
             "CREATE UNIQUE INDEX IF NOT EXISTS ux_mem_fact ON memories(owner_id, scope, project_id, fact_key) "
                     + "WHERE fact_key <> '' AND state <> 'trashed'",
@@ -128,6 +128,12 @@ final class MemoryStore {
                 db.execSQL("CREATE TABLE IF NOT EXISTS learn_signals (sig TEXT PRIMARY KEY, owner_id TEXT NOT NULL,"
                         + " sample TEXT NOT NULL DEFAULT '', hits INTEGER NOT NULL DEFAULT 0,"
                         + " first_at INTEGER NOT NULL, last_at INTEGER NOT NULL)");
+            }
+            if (oldV < 5) {
+                // Existing notes explicitly promised local-only bodies. Only imported Markdown
+                // was previously eligible for excerpts. No change to the original files.
+                db.execSQL("ALTER TABLE memories ADD COLUMN share_body INTEGER NOT NULL DEFAULT 0");
+                db.execSQL("UPDATE memories SET share_body=1 WHERE source='legacy'");
             }
             if (oldV < 4) {
                 // 在 SQLiteOpenHelper 的升级事务内替换唯一索引，旧引用保留空片段标识。
@@ -394,6 +400,10 @@ final class MemoryStore {
         req.now = now;
         req.injected = injected;
         req.remaining = Math.max(0, MemoryRanking.HARD_BUDGET - (int) appended);
+        JSONArray repeat = args.optJSONArray("repeat");
+        if (repeat != null) {
+            for (int i = 0; i < repeat.length(); i++) req.repeat.add(repeat.optString(i, ""));
+        }
         JSONArray excluded = args.optJSONArray("excluded");
         if (excluded != null) {
             for (int i = 0; i < excluded.length(); i++) {
@@ -403,6 +413,7 @@ final class MemoryStore {
         }
         MemoryRanking.Result res = MemoryRanking.select(items, req);
         out = emptyPreview(gen);
+        out.put("eligible", true);
         out.put("remaining", req.remaining);
         out.put("appended", appended);
         JSONArray arr = new JSONArray();
@@ -410,6 +421,15 @@ final class MemoryStore {
             arr.put(pickJson(p));
         }
         out.put("items", arr);
+        JSONArray previous = new JSONArray();
+        for (MemoryRanking.Pick p : res.previous) {
+            if (previous.length() == 10) break;
+            // 单独再次引用时，说明和包装也要计入预算。
+            int needed = MemoryRanking.estimateTokens(
+                    MemoryRanking.buildBlock(java.util.Collections.singletonList(p.line)));
+            previous.put(pickJson(p).put("requiredTokens", needed));
+        }
+        out.put("previous", previous);
         out.put("totalTokens", res.totalTokens);
         out.put("block", res.block);
         JSONArray dropped = new JSONArray();
@@ -453,6 +473,7 @@ final class MemoryStore {
         o.put("summary", p.summary);
         o.put("tokens", p.tokens);
         o.put("score", Math.round(p.score * 10.0) / 10.0);
+        o.put("repeated", p.repeated);
         JSONArray rs = new JSONArray();
         for (String r : p.reasons) rs.put(r);
         o.put("reasons", rs);
@@ -509,6 +530,8 @@ final class MemoryStore {
             int remaining = Math.max(0, MemoryRanking.HARD_BUDGET - (int) appended);
             int[] typeSpent = new int[5];
             List<MemoryRanking.Item> accepted = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            Set<String> repeats = new HashSet<>();
             List<String> lines = new ArrayList<>();
             JSONArray picked = new JSONArray();
             JSONArray dropped = new JSONArray();
@@ -516,6 +539,7 @@ final class MemoryStore {
                 JSONObject o = items.optJSONObject(i);
                 if (o == null) continue;
                 String id = o.optString("id", "");
+                if (!seen.add(id)) continue;
                 int rev = o.optInt("revision", -1);
                 MemoryRanking.Item it = loadById(db, id);
                 if (it == null) {
@@ -552,10 +576,12 @@ final class MemoryStore {
                 String line = MemoryRanking.buildLine(it, selected);
                 String key = MemoryRanking.injectionKey(it.id, LegacyMemoryText.fingerprint(it, line));
                 Integer already = injected.get(key);
-                if (already != null && already == it.revision) {
-                    dropped.put(new JSONObject().put("id", id).put("why", "本会话已注入"));
+                boolean repeated = already != null && already == it.revision;
+                if (repeated != o.optBoolean("repeat", false)) {
+                    dropped.put(new JSONObject().put("id", id).put("why", "引用记录已变化"));
                     continue;
                 }
+                if (repeated) repeats.add(id);
                 if (accepted.size() >= MemoryRanking.MAX_ITEMS) {
                     dropped.put(new JSONObject().put("id", id).put("why", "超过 5 条上限"));
                     continue;
@@ -593,35 +619,12 @@ final class MemoryStore {
                 int charge = i == accepted.size() - 1 ? remainingCost
                         : Math.min(remainingCost, picked.getJSONObject(i).getInt("tokens"));
                 remainingCost -= charge;
-                ContentValues sm = new ContentValues();
-                sm.put("session_id", sessionId);
-                sm.put("owner_id", owner);
-                sm.put("project_id", projectId);
-                sm.put("context_gen", gen);
-                sm.put("memory_id", it.id);
-                sm.put("revision", it.revision);
-                sm.put("fragment", LegacyMemoryText.fingerprint(it, lines.get(i)));
-                sm.put("state", "injected");
-                sm.put("token_est", charge);
-                sm.put("turn_id", turnId);
-                sm.put("created_at", now);
-                db.insertOrThrow("session_memory", null, sm);
-
-                ContentValues ue = new ContentValues();
-                ue.put("anon", anon);
-                ue.put("owner_id", owner);
-                ue.put("project_id", projectId);
-                ue.put("session_id", sessionId);
-                ue.put("turn_id", turnId);
-                ue.put("memory_id", it.id);
-                ue.put("memory_rev", it.revision);
-                ue.put("model", model == null ? "" : model);
-                ue.put("tokens", charge);
-                ue.put("kind", "injected");
-                ue.put("created_at", now);
-                db.insertOrThrow("usage_events", null, ue);
-
-                db.execSQL("UPDATE memories SET use_count=use_count+1, last_used_at=? WHERE id=?", new Object[]{now, it.id});
+                // 再次引用有独立的用量行，撤销本轮时不影响原来的去重记录。
+                boolean repeated = repeats.contains(it.id);
+                String kind = repeated ? "repeated" : "injected";
+                String fragment = repeated ? "repeat:" + turnId : LegacyMemoryText.fingerprint(it, lines.get(i));
+                recordUsage(db, sessionId, owner, projectId, gen, turnId, it, fragment, kind, kind,
+                        charge, model, anon, now);
             }
             db.execSQL("UPDATE session_scope SET appended_tokens=appended_tokens+?, updated_at=? WHERE session_id=?",
                     new Object[]{total, now, sessionId});
@@ -633,6 +636,100 @@ final class MemoryStore {
             return out;
         } finally {
             db.endTransaction();
+        }
+    }
+
+    private static void recordUsage(SQLiteDatabase db, String sessionId, String owner, String projectId,
+                                    long gen, String turnId, MemoryRanking.Item it, String fragment,
+                                    String state, String kind, int charge, String model, String anon, long now) {
+        ContentValues sm = new ContentValues();
+        sm.put("session_id", sessionId);
+        sm.put("owner_id", owner);
+        sm.put("project_id", projectId);
+        sm.put("context_gen", gen);
+        sm.put("memory_id", it.id);
+        sm.put("revision", it.revision);
+        sm.put("fragment", fragment);
+        sm.put("state", state);
+        sm.put("token_est", charge);
+        sm.put("turn_id", turnId);
+        sm.put("created_at", now);
+        db.insertOrThrow("session_memory", null, sm);
+
+        ContentValues ue = new ContentValues();
+        ue.put("anon", anon);
+        ue.put("owner_id", owner);
+        ue.put("project_id", projectId);
+        ue.put("session_id", sessionId);
+        ue.put("turn_id", turnId);
+        ue.put("memory_id", it.id);
+        ue.put("memory_rev", it.revision);
+        ue.put("model", model == null ? "" : model);
+        ue.put("tokens", charge);
+        ue.put("kind", kind);
+        ue.put("created_at", now);
+        db.insertOrThrow("usage_events", null, ue);
+
+        db.execSQL("UPDATE memories SET use_count=use_count+1, last_used_at=? WHERE id=?", new Object[]{now, it.id});
+    }
+
+    /** MCP 查询与普通预览共用账号、项目、压缩代次和预算。没有通用数据库读写入口。 */
+    static synchronized String tool(Context ctx, MemoryToolTurn turn, String name, String value,
+                                    java.util.function.BooleanSupplier live) throws Exception {
+        if (turn == null || !live.getAsBoolean()) return null;
+        MemoryStore store = new MemoryStore(ctx);
+        try {
+            SQLiteDatabase db = store.helper.getWritableDatabase();
+            db.beginTransaction();
+            try {
+                int remaining;
+                try (Cursor c = db.rawQuery("SELECT appended_tokens FROM session_scope"
+                        + " WHERE session_id=? AND owner_id=? AND project_id=? AND context_gen=?",
+                        new String[]{turn.session, turn.owner, turn.project, String.valueOf(turn.gen)})) {
+                    if (!c.moveToFirst()) return null;
+                    remaining = Math.max(0, MemoryRanking.HARD_BUDGET - c.getInt(0));
+                }
+                long now = System.currentTimeMillis();
+                String text;
+                if ("suggest".equals(name)) {
+                    MemoryLearn.Candidate candidate = turn.suggest(value);
+                    if (candidate == null) return "只能建议本轮用户原话，每轮限一条，未保存。";
+                    JSONObject out = insertCandidates(db, turn.owner, turn.session, turn.project, turn.turnId,
+                            java.util.Collections.singletonList(candidate), now);
+                    text = out.getJSONArray("created").length() == 0
+                            ? "没有新增候选，可能已有相近记忆。"
+                            : "已加入侧栏「记忆」的待确认列表，用户确认前不会生效。";
+                } else {
+                    MemoryToolTurn.Result response = turn.query(name, value, loadActive(db, turn.owner, now),
+                            loadInjected(db, turn.session, turn.gen), remaining);
+                    if (response.tokens > remaining) return "记忆预算不足。";
+                    if (!response.hits.isEmpty()) {
+                        String id = turn.chargeId();
+                        String anon = sha256(turn.session + "|" + id).substring(0, 12);
+                        boolean read = "read".equals(name);
+                        int left = response.tokens;
+                        for (int i = 0; i < response.hits.size(); i++) {
+                            MemoryRanking.Pick p = response.hits.get(i);
+                            int charge = left / (response.hits.size() - i);
+                            left -= charge;
+                            // 检索只给短提示，读取完整片段后才参与会话去重。
+                            recordUsage(db, turn.session, turn.owner, turn.project, turn.gen, id, p.item,
+                                    read ? LegacyMemoryText.fingerprint(p.item, p.line) : "search:" + id,
+                                    read ? "injected" : "search", "tool_" + name, charge, "", anon, now);
+                        }
+                        db.execSQL("UPDATE session_scope SET appended_tokens=appended_tokens+?, updated_at=?"
+                                + " WHERE session_id=?", new Object[]{response.tokens, now, turn.session});
+                    }
+                    text = response.text;
+                }
+                if (!live.getAsBoolean()) return null;
+                db.setTransactionSuccessful();
+                return text;
+            } finally {
+                db.endTransaction();
+            }
+        } finally {
+            store.helper.close();
         }
     }
 
@@ -826,6 +923,7 @@ final class MemoryStore {
         String steps = str(args, "steps", "");
         String successCriteria = str(args, "successCriteria", "");
         boolean confirm = args.optBoolean("confirm", false);
+        boolean shareBody = args.optBoolean("shareBody", false) && !"exp".equals(type);
         // 经验步骤不得长期依赖绝对点击坐标：入库前统一换成“按语义定位”
         if ("exp".equals(type) && steps != null && MemoryGuard.hasAbsoluteCoords(steps)) {
             steps = MemoryGuard.stripAbsoluteCoords(steps);
@@ -857,7 +955,7 @@ final class MemoryStore {
                     if (!owner.equals(old.ownerId)) return err("账号不符");
                     writeRevision(db, old, "replace-same-key", now);
                     updateRow(db, old.id, summary, body, tags, type, appPackage, appVersion,
-                            goal, preconditions, steps, successCriteria, pinned, expiresAt, now, old.revision + 1);
+                            goal, preconditions, steps, successCriteria, pinned, expiresAt, now, old.revision + 1, shareBody);
                     db.setTransactionSuccessful();
                     return new JSONObject().put("ok", true).put("id", old.id).put("revision", old.revision + 1).put("updated", true);
                 }
@@ -871,6 +969,7 @@ final class MemoryStore {
                 cv.put("fact_key", factKey);
                 cv.put("summary", summary);
                 cv.put("body", body == null ? "" : body);
+                cv.put("share_body", shareBody ? 1 : 0);
                 cv.put("tags", tags == null ? "" : tags);
                 cv.put("app_package", appPackage == null ? "" : appPackage);
                 cv.put("app_version", appVersion == null ? "" : appVersion);
@@ -910,7 +1009,7 @@ final class MemoryStore {
             }
             writeRevision(db, old, reason, now);
             updateRow(db, id, summary, body, tags, type, appPackage, appVersion,
-                    goal, preconditions, steps, successCriteria, pinned, expiresAt, now, old.revision + 1);
+                    goal, preconditions, steps, successCriteria, pinned, expiresAt, now, old.revision + 1, shareBody);
             // 允许改范围/键（来源不改，保留原 provenance）
             ContentValues sc = new ContentValues();
             sc.put("scope", scope);
@@ -937,7 +1036,7 @@ final class MemoryStore {
 
     private void updateRow(SQLiteDatabase db, String id, String summary, String body, String tags, String type,
                            String appPackage, String appVersion, String goal, String preconditions,
-                           String steps, String successCriteria, int pinned, long expiresAt, long now, int revision) {
+                           String steps, String successCriteria, int pinned, long expiresAt, long now, int revision, boolean shareBody) {
         ContentValues cv = new ContentValues();
         cv.put("summary", summary);
         cv.put("body", body == null ? "" : body);
@@ -951,6 +1050,7 @@ final class MemoryStore {
         cv.put("success_criteria", successCriteria == null ? "" : successCriteria);
         cv.put("pinned", pinned);
         cv.put("revision", revision);
+        cv.put("share_body", shareBody ? 1 : 0);
         cv.put("updated_at", now);
         if (expiresAt > 0) {
             cv.put("expires_at", expiresAt);
@@ -1145,6 +1245,19 @@ final class MemoryStore {
         SQLiteDatabase db = helper.getWritableDatabase();
         if (!matchesScope(db, sessionId, owner, projectId)) return out;
 
+        String turnId = str(args, "turnId", "");
+        // 工具已保存过的本轮候选沿用原有提示，避免再生成一条或把同一轮当成两次证据。
+        if (!turnId.isEmpty()) {
+            try (Cursor c = db.rawQuery("SELECT id,type,summary,candidate_reason FROM memories"
+                    + " WHERE owner_id=? AND project_id=? AND source_session=? AND source_turn=? AND state='pending'",
+                    new String[]{owner, projectId, sessionId, turnId})) {
+                while (c.moveToNext()) {
+                    created.put(new JSONObject().put("id", c.getString(0)).put("type", c.getString(1))
+                            .put("summary", c.getString(2)).put("reason", c.getString(3)));
+                }
+            }
+            if (created.length() > 0) return out.put("pending", countState(db, owner, "pending"));
+        }
         List<MemoryLearn.Candidate> cands = new ArrayList<>(MemoryLearn.analyze(in));
 
         // 「重复偏好」跨会话计数：同一句偏好原话第二次出现 → 生成候选
@@ -1176,6 +1289,14 @@ final class MemoryStore {
             }
         }
 
+        return insertCandidates(db, owner, sessionId, projectId, turnId, cands, now);
+    }
+
+    private static JSONObject insertCandidates(SQLiteDatabase db, String owner, String sessionId,
+                                                String projectId, String turnId, List<MemoryLearn.Candidate> cands,
+                                                long now) throws Exception {
+        JSONArray created = new JSONArray();
+        JSONObject out = new JSONObject().put("created", created);
         for (MemoryLearn.Candidate cand : cands) {
             if (cand.summary == null || cand.summary.trim().isEmpty()) continue;
             if (MemoryGuard.looksSecret(cand.summary + "\n" + cand.body + "\n" + cand.goal + "\n" + cand.steps
@@ -1200,7 +1321,7 @@ final class MemoryStore {
             cv.put("app_package", cand.appPackage == null ? "" : cand.appPackage);
             cv.put("app_version", cand.appVersion == null ? "" : cand.appVersion);
             cv.put("source_session", sessionId);
-            cv.put("source_turn", "");
+            cv.put("source_turn", turnId);
             cv.put("source", "auto");
             // 默认先进入待确认列表：state=pending，不参与任何注入
             cv.put("state", "pending");
@@ -1478,6 +1599,7 @@ final class MemoryStore {
                 cv.put("body", text);
                 cv.put("tags", tags);
                 cv.put("source", "legacy");
+                cv.put("share_body", 1);
                 cv.put("state", "active");
                 cv.put("pinned", 0);
                 cv.put("revision", 1);
@@ -1560,6 +1682,7 @@ final class MemoryStore {
         it.factKey = col(c, "fact_key");
         it.summary = col(c, "summary");
         it.body = col(c, "body");
+        it.shareBody = colL(c, "share_body") != 0;
         it.tags = col(c, "tags");
         it.appPackage = col(c, "app_package");
         it.appVersion = col(c, "app_version");
@@ -1595,6 +1718,7 @@ final class MemoryStore {
         o.put("factKey", it.factKey);
         o.put("summary", it.summary);
         if (full) o.put("body", it.body);
+        o.put("shareBody", Boolean.TRUE.equals(it.shareBody));
         o.put("tags", it.tags);
         o.put("appPackage", it.appPackage);
         o.put("appVersion", it.appVersion);

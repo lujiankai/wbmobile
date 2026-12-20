@@ -1,14 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'l10n/generated/app_localizations.dart';
 import 'wb/acp.dart';
 import 'wb/chat_input.dart';
 import 'wb/context_usage.dart';
+import 'wb/language.dart';
 import 'wb/md.dart';
 import 'wb/memory.dart';
 import 'wb/memory_ui.dart';
+import 'wb/native_messages.dart';
 import 'wb/permission.dart';
 import 'wb/question_dialog.dart';
 import 'wb/questions.dart';
@@ -43,8 +47,9 @@ Future<void> kvSet(String key, String? value) async {
   } catch (_) {}
 }
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await languages.restore();
   runApp(const WbApp());
 }
 
@@ -61,14 +66,23 @@ class _WbAppState extends State<WbApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     wbThemeRev.addListener(_onThemeChanged);
+    languages.addListener(_onThemeChanged);
     _restore();
   }
 
   @override
   void dispose() {
+    languages.removeListener(_onThemeChanged);
     wbThemeRev.removeListener(_onThemeChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    if (languages.choice == AppLanguages.system) {
+      languages.apply(AppLanguages.system, locales ?? WidgetsBinding.instance.platformDispatcher.locales);
+    }
   }
 
   void _onThemeChanged() {
@@ -115,6 +129,9 @@ class _WbAppState extends State<WbApp> with WidgetsBindingObserver {
     _syncSystemBars(dark);
     return MaterialApp(
       title: 'WorkBuddy',
+      locale: languages.locale,
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
       debugShowCheckedModeBanner: false,
       theme: Wb.theme,
       home: const ChatPage(),
@@ -131,15 +148,31 @@ class _WbAppState extends State<WbApp> with WidgetsBindingObserver {
 }
 
 class Tool {
-  Tool({required this.id, this.name = '工具', this.done = false, this.failed = false});
+  Tool({required this.id, String? name, this.done = false, this.failed = false}) : name = name ?? tr.tool;
   final String id;
   String name;
   bool done;
   bool failed;
   bool stopped = false;
 
+  static Map<String, String> get memoryNames => {
+    'mcp__wb_memory__search': tr.memoryToolSearch,
+    'mcp__wb_memory__read': tr.memoryToolRead,
+    'mcp__wb_memory__suggest': tr.memoryToolSuggest,
+  };
+  String? _memoryKey;
+  String get displayName => memoryNames[_memoryKey] ?? name;
+  bool get isMemory => _memoryKey != null;
+  bool get isDiscovery => name == 'ToolSearch';
+
   void update(Map data) {
     if (data['title'] != null) name = data['title'].toString();
+    final meta = data['_meta'];
+    final tool = meta is Map ? meta['codebuddy.ai/toolName'] ?? name : name;
+    // 延迟工具先上报空参数，再用相同的调用编号补全目标名。只记录标签。
+    final input = data['rawInput'];
+    final target = tool == 'DeferExecuteTool' && input is Map ? input['toolName'] : tool;
+    if (target is String && memoryNames.containsKey(target)) _memoryKey ??= target;
     final status = data['status']?.toString().toLowerCase();
     if (status == 'completed' || status == 'failed' ||
         status == 'cancelled' || status == 'canceled') {
@@ -150,10 +183,10 @@ class Tool {
   }
 
   String state(Msg m) {
-    if (failed) return '失败';
-    if (stopped || (!done && m.stopped)) return '已停止';
-    if (done) return '已完成';
-    return m.streaming ? '执行中' : '未完成';
+    if (failed) return tr.failed;
+    if (stopped || (!done && m.stopped)) return tr.stopped;
+    if (done) return tr.completed;
+    return m.streaming ? tr.running : tr.unfinished;
   }
 
   Color get color => failed ? Wb.err : stopped ? Wb.dim : done ? Wb.ok : Wb.warn;
@@ -191,7 +224,7 @@ class Msg {
   Tool addTool(Map update) {
     final id = (update['toolCallId'] ?? '').toString();
     final existing = id.isEmpty ? null : tools.where((x) => x.id == id).firstOrNull;
-    final tool = existing ?? Tool(id: id, name: (update['kind'] ?? '工具').toString());
+    final tool = existing ?? Tool(id: id, name: (update['kind'] ?? tr.tool).toString());
     tool.update(update);
     if (existing == null) tools.add(tool);
     return tool;
@@ -240,7 +273,7 @@ final List<String> _prevTags = [
 /// 再删技能索引块，最后才剥 `<user_query>` 包装 —— 反过来会把引擎注入的内容留下来。
 String cleanUserText(String s) {
   var t = s.replaceAll(
-    RegExp(r'<system-reminder\s+data-role="memory">[\s\S]*?</system-reminder>'),
+    RegExp(r'<system-reminder\s+data-role="(?:memory|wb-memory-mode)">[\s\S]*?</system-reminder>'),
     '',
   );
   for (final tag in _prevTags) {
@@ -341,7 +374,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool _uploading = false;
   bool _sessionDeleted = false;
   bool _pendingReconnect = false;
-  String _startupText = '正在启动本地服务…';
+  String Function() _startupLabel = () => tr.serviceStarting;
   bool get _ready => !_preparing && !_restarting && !_starting && !_needLogin && _err == null &&
       !_switching && !_sessionDeleted && (_bus.sessionId?.isNotEmpty ?? false);
   final _drafts = <String, ChatDraft>{};
@@ -361,7 +394,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   // 登录（引擎要账号凭证，光有本机密码不够）
   bool _needLogin = false;
   String _loginSite = 'internal';
-  String _loginTip = '';
+  String Function() _loginLabel = () => '';
+  String get _loginTip => _loginLabel();
   String _loginErr = '';      // 引擎给的 loginError（如 account.login.failed）
   List<Map<String, dynamic>> _loginMethods = const [];  // 引擎支持的站点
   String _loginHost = '';     // 本次登录页的域名
@@ -404,8 +438,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _recentLearn = <String>[];
   void Function()? _learnOnSuccess;
   Future<void> Function()? _refundTurn;
+  // Keep in sync with MemoryGuard.P_PRIVATE_TURN. Match the message, not the UI locale.
   static final _privateTurn = RegExp(
-    r'(?:(?:不要|别|不用|无需|不得|禁止|不准|不必|勿|不)(?:再|去|给我|自动)?(?:记住|记下|记录这|写入记忆|保存记忆|学习这|使用记忆|调用记忆|存入记忆)|(?:本轮|本次|这次)无痕|do not remember|don.t remember)',
+    r"(?:不要|别|不用|无需|不得|禁止|不准|不必|勿|不)(?:再|去|给我|自动)?"
+    r"(?:记住|记下|记录这|学习这|(?:写入|保存|使用|调用|存入|用|查|查询|检索|读取|引用)(?:我的|本机|智能)?记忆)"
+    r"|(?:本轮|本次|这次|这轮)无痕"
+    r"|(?:do\s+not|don['’]?t|never)\s+(?:remember|memorize|(?:use|read|search|access|check|save\s+to)\s+(?:(?:my|your|smart|local|the|any)\s+)*(?:memory|memories))"
+    r"|(?:skip|without|disable)\s+(?:(?:my|your|smart|local|the|any)\s+)*(?:memory|memories)"
+    r"|(?:覚え|記憶し|記録し|保存し)(?:ないで|るな|ないこと|ずに)|(?:記憶|メモリ[ー]?)(?:を|は|に)?\s*(?:使わ|保存し|参照し|利用し|検索し|読み込ま)(?:ない|ず)"
+    r"|(?:기억|저장|기록)\s*하지\s*(?:마|말|않)|(?:기억|메모리)(?:을|를|에|는|은)?\s*(?:사용|활용|참조|검색|저장)\s*하지\s*(?:마|말|않)"
+    r"|(?:기억|메모리)(?:을|를|는|은)?\s*(?:쓰지\s*(?:마|말|않)|없이)",
     caseSensitive: false,
   );
   /// 账号的本地哈希映射（null = 未识别/未登录 → 不读不注入）
@@ -475,11 +517,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _err = null;
       _pendingReconnect = false;
       _starting = true;
-      _startupText = retryService ? '正在重新启动本地服务…' : '正在连接本地服务…';
+      _startupLabel = () => retryService ? tr.serviceRestarting : tr.serviceConnecting;
     });
     try {
       if (retryService && await _native.invokeMethod<bool>('retryStartup') != true) {
-        throw Exception('本地服务启动失败，请稍后重试');
+        throw Exception(tr.serviceStartFailed);
       }
       final env = await _native.invokeMethod<Map>('env');
       final merged = <String, dynamic>{};
@@ -487,20 +529,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final port = (merged['port'] as num?)?.toInt() ?? 0;
       if (port <= 0) {
         _rest = null;
-        throw Exception('本地服务尚未启动，点重试重新启动服务');
+        throw Exception(tr.serviceNotStarted);
       }
       final keys = await _native.invokeMapMethod<String, String>('gatewayKeys');
-      if (keys == null) throw Exception('无法取得本地服务凭证，请重试');
+      if (keys == null) throw Exception(tr.serviceKeyUnavailable);
       final rest = WbRest(port, appKey: keys['app']!, execKey: keys['exec']!);
       if (!mounted) return;
       setState(() {
         _rest = rest;
         _env = merged;
-        _startupText = '正在等待引擎启动…';
+        _startupLabel = () => tr.waitingForEngine;
       });
-      if (!await _waitEngine()) throw Exception('引擎启动超过 40 秒，请重试');
+      if (!await _waitEngine()) throw Exception(tr.engineStartupTimeout);
       if (!mounted) return;
-      setState(() => _startupText = reconnect ? '正在恢复会话…' : '正在连接会话…');
+      setState(() => _startupLabel = () => reconnect ? tr.restoringChat : tr.connectingChat);
       try {
         final live = await rest.envJson().timeout(const Duration(seconds: 3));
         if (mounted) setState(() => _env = {..._env, ...live});
@@ -534,7 +576,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           });
         });
       }
-      if (_bus.sessionId?.isNotEmpty != true) throw Exception('没有连接到会话，请重试');
+      if (_bus.sessionId?.isNotEmpty != true) throw Exception(tr.chatConnectionFailed);
       await _loadModels();
       await _loadConfigOptions();
       await _loadUsage();
@@ -555,7 +597,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             });
           }
         } catch (_) {
-          _notice('未能恢复上一轮内容，可从会话列表重新打开');
+          _notice(tr.restoreTurnFailed);
         }
       }
       if (mounted) _toBottom();
@@ -593,9 +635,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       // 本地服务立即应答，给旧进程时间退出后再探测就绪状态。
       await Future<void>.delayed(const Duration(milliseconds: 800));
       await _boot(reconnect: true);
-      if (mounted) _notice(_err == null && !_needLogin ? '引擎已重启，会话已连接' : '会话未连接，请返回对话页重试');
+      if (mounted) _notice(_err == null && !_needLogin ? tr.engineReconnected : tr.chatOffline);
     } catch (e) {
-      _notice('重启失败：${_pretty(e)}');
+      _notice(tr.restartFailed(_pretty(e)));
     } finally {
       if (mounted) setState(() => _restarting = false);
     }
@@ -706,7 +748,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           }
         });
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('设置失败：$e')));
+            .showSnackBar(SnackBar(content: Text(tr.settingsFailed(e.toString()))));
       }
       return false;
     }
@@ -757,7 +799,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         return (m['name'] ?? _modelId).toString();
       }
     }
-    return _modelId.isEmpty ? '模型' : _modelId;
+    return _modelId.isEmpty ? tr.model : _modelId;
   }
 
   /// 模型对应的单价（引擎给的 credits，形如 "x0.29"）
@@ -778,7 +820,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         remaining < const Duration(seconds: 4) ? remaining : const Duration(seconds: 4),
         onTimeout: () => 0,
       );
-      if (code == -1) throw Exception('本地服务凭证已失效，点重试重新连接');
+      if (code == -1) throw Exception(tr.serviceKeyExpired);
       if (code == 200 || code == 401 || code == 403) return true;
       await Future<void>.delayed(const Duration(milliseconds: 700));
     }
@@ -788,18 +830,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /// 把 PlatformException 的长串拆成可读的两行
   String _pretty(Object e) {
     var s = '$e'.replaceFirst(RegExp(r'^Exception: '), '');
-    if (e is TimeoutException) return '连接超时，请重试';
-    if (s.contains('HTTP 413')) return '内容过大，请缩短正文或分开发送附件';
+    if (e is TimeoutException) return tr.connectionTimeout;
+    if (s.contains('HTTP 413')) return tr.payloadTooLarge;
     final i = s.indexOf('UPSTREAM_DOWN');
     if (i >= 0) {
-      return '本地引擎还没就绪（8891 未响应）。稍等几秒点重试；'
-          '若一直这样，去「运行环境」看引擎错误。';
+      return tr.engineNotReady;
     }
     if (s.startsWith('PlatformException')) {
       s = s.replaceAll(RegExp(r'^PlatformException\([^,]*,?'), '').trim();
       s = s.replaceAll(RegExp(r', null, null\)$'), '');
     }
-    return s;
+    return nativeMessage(s);
   }
 
   // ============================================================ 智能记忆
@@ -812,7 +853,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _memRequested = requested;
       _memEnabled = requested && active;
     });
-    if (active != requested) _notice('记忆设置尚未生效，请重启引擎');
+    if (active != requested) _notice(tr.memoryRestartNeeded);
   }
 
   void _onInputChanged() {
@@ -866,6 +907,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         lastQuery: _recentLearn.isEmpty ? '' : _recentLearn.last,
         experienceId: _experienceId,
         excluded: _mem.excluded.toList(),
+        repeat: _mem.repeat.toList(),
       ).timeout(const Duration(milliseconds: 1500));
       if (!mounted || seq != _memSeq || !_memEnabled || _scopeConflict) return;
       final sel = MemSelection.fromJson(r,
@@ -873,13 +915,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (!_mem.accept(sel)) return;
       setState(() {});
     } catch (_) {
-      if (mounted && _preparing && seq == _memSeq) _notice('暂时无法检索记忆，本轮不追加记忆');
+      if (mounted && _preparing && seq == _memSeq) _notice(tr.memoryLookupFailed);
 
     }
   }
 
   /// 第二阶段自动学习：本地规则产生「待确认」候选。只在发送成功后调用，不调模型。
-  Future<void> _runLearn(String text, List<String> recent, Map<String, dynamic>? prevTurn) async {
+  Future<void> _runLearn(String text, String turnId, List<String> recent, Map<String, dynamic>? prevTurn) async {
     final owner = _ownerId;
     final sid = _bus.sessionId;
     if (!_memEnabled || _scopeConflict || owner == null || owner.isEmpty || sid == null || sid.isEmpty) return;
@@ -891,12 +933,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         sessionId: sid,
         projectId: _projectId,
         text: t,
+        turnId: turnId,
         recent: recent,
         prevTurn: prevTurn,
       );
       final created = ((r['created'] as List?) ?? const []).length;
       if (created > 0 && mounted) {
-        _notice('已生成 $created 条待确认记忆：侧栏「记忆」→「待确认」里确认');
+        _notice(tr.memorySuggestions(created.toString()));
       }
     } catch (_) {}
   }
@@ -961,7 +1004,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (!mounted || sid != _bus.sessionId || owner != _ownerId) return;
       if (r['ok'] == false) {
         setState(() => _scopeConflict = true);
-        _notice('此会话属于其他账号，请新建对话');
+        _notice(tr.otherAccountChat);
         return;
       }
       setState(() {
@@ -983,7 +1026,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (owner == null || sid == null || !_canChangeSession()) return;
     final r = await MemApi.setProject(sessionId: sid, owner: owner, projectId: id);
     if (r['ok'] != true) {
-      _notice((r['error'] ?? '切换项目失败').toString());
+      _notice((r['error'] ?? tr.switchProjectFailed).toString());
       return;
     }
     if (!mounted || owner != _ownerId || sid != _bus.sessionId) return;
@@ -999,7 +1042,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final owner = _ownerId;
     final sid = _bus.sessionId;
     if (owner == null || sid == null) {
-      _notice('会话还没连上，稍后再试');
+      _notice(tr.chatNotReady);
       return;
     }
     try {
@@ -1029,17 +1072,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('当前项目（与本次会话绑定）',
+                  Text(tr.boundProject,
                       style: TextStyle(color: Wb.text, fontSize: 14, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 4),
-                  Text('未选择时只查本账号通用记忆；项目记忆只在其绑定的会话里生效。',
+                  Text(tr.projectScopeInfo,
                       style: TextStyle(color: Wb.dim, fontSize: 11)),
                   const SizedBox(height: 8),
                   ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(Icons.close, size: 18, color: _projectId.isEmpty ? Wb.accent : Wb.dim),
-                    title: Text('不选择项目', style: TextStyle(color: Wb.text, fontSize: 13)),
+                    title: Text(tr.noProject, style: TextStyle(color: Wb.text, fontSize: 13)),
                     onTap: () => Navigator.pop(ctx, {'id': '', 'name': ''}),
                   ),
                   for (final p in _projects)
@@ -1060,7 +1103,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           controller: ctl,
                           style: TextStyle(color: Wb.text, fontSize: 13),
                           decoration: InputDecoration(
-                            hintText: '新建项目名，如：手机版开发',
+                            hintText: tr.newProjectHint,
                             hintStyle: TextStyle(color: Wb.dim, fontSize: 12),
                             isDense: true,
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
@@ -1077,7 +1120,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             Navigator.pop(ctx, {'id': r['id'], 'name': r['name']});
                           }
                         },
-                        child: const Text('新建'),
+                        child: Text(tr.create),
                       ),
                     ],
                   ),
@@ -1112,7 +1155,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (rest == null) return;
     await wbSheet(
       context,
-      '记忆',
+      tr.memory,
       MemoryCenterPanel(
         rest: rest,
         ownerId: _ownerId,
@@ -1138,11 +1181,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         onRunExp: (id, prompt) {
           if (!mounted || owner != _ownerId || sid != _bus.sessionId) return;
           if (!_ready || _busy || _stopping || _uploading || !_memEnabled || _mem.skipTurn) {
-            _notice('请在空闲且已开启智能记忆的会话中使用');
+            _notice(tr.experienceWhenIdle);
             return;
           }
           if (!_draft.isEmpty) {
-            _notice('已保留原草稿和附件。请先处理草稿，或在新对话中使用经验');
+            _notice(tr.draftBeforeExperience);
             return;
           }
           setState(() {
@@ -1150,7 +1193,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _experienceId = id;
           });
           _scheduleMemPreview();
-          _notice('请核对经验和任务，再点发送');
+          _notice(tr.reviewExperience);
         },
       ),
     );
@@ -1163,16 +1206,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Wb.surface,
-        title: Text(on ? '开启智能记忆' : '关闭智能记忆', style: TextStyle(color: Wb.text, fontSize: 14)),
+        title: Text(on ? tr.enableSmartMemory : tr.disableSmartMemory, style: TextStyle(color: Wb.text, fontSize: 14)),
         content: Text(
           on
-              ? '立即重启引擎，切换到本机智能记忆。选中的内容会发给模型并随会话保留，确认后的候选才会自动引用。' 
-              : '重启后将恢复原生记忆。已发出的记忆仍在旧会话中，如需隔离请新建对话。',
+              ? tr.enableMemoryDetails
+              : tr.disableMemoryDetails,
           style: TextStyle(color: Wb.dim, fontSize: 12.5, height: 1.5),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('立即重启')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr.cancel)),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr.restartNow)),
         ],
       ),
     );
@@ -1195,6 +1238,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       context,
       sel: sel,
       projectName: _projectName,
+      onRepeat: (id) async {
+        if (!mounted || !_ready || _busy || !_memEnabled ||
+            _mem.selection?.previous.any((it) => it.id == id) != true) {
+          return;
+        }
+        setState(() => _mem.repeatItem(id));
+        final version = _mem.inputVersion;
+        await _refreshMemPreview();
+        if (!mounted || version != _mem.inputVersion) return;
+        if (_mem.selection?.items.any((it) => it.id == id && it.repeated) != true) {
+          setState(() => _mem.repeat.remove(id));
+          _notice(tr.repeatFailed);
+          _scheduleMemPreview();
+        }
+      },
       onRemove: (id) {
         if (!mounted) return;
         setState(() => _mem.removeItem(id));
@@ -1212,7 +1270,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Future<void> _rememberFromMessage(Msg m) async {
     final owner = _ownerId;
     if (owner == null) {
-      _notice('未识别账号，不能保存记忆');
+      _notice(tr.noAccountSave);
       return;
     }
     final text = m.text.trim();
@@ -1227,7 +1285,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       sourceTurn: DateTime.now().millisecondsSinceEpoch.toString(),
     );
     if (ok) {
-      _notice('已记住');
+      _notice(tr.remembered);
       _scheduleMemPreview();
     }
   }
@@ -1239,7 +1297,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Wb.surface,
-        title: Text('本轮引用的记忆', style: TextStyle(color: Wb.text, fontSize: 14)),
+        title: Text(tr.memoriesThisTurn, style: TextStyle(color: Wb.text, fontSize: 14)),
         content: SizedBox(
           width: double.maxFinite,
           child: SingleChildScrollView(
@@ -1247,8 +1305,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-              Text('本轮预计 ${m.memoryTokens} token，含记忆说明和格式。各条下方仅估算正文。'
-                  '引用内容随消息保留在会话历史中。',
+              Text(tr.usedMemoryHelp(m.memoryTokens.toString()),
                     style: TextStyle(color: Wb.dim, fontSize: 10.5, height: 1.4)),
                 const SizedBox(height: 8),
                 for (final it in items)
@@ -1260,8 +1317,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                         Text('· ${it.summary}',
                             style: TextStyle(color: Wb.text, fontSize: 12.5, height: 1.45)),
                         Text(
-                          '${kMemTypeCn[it.type] ?? it.type} · 预计 ${it.tokens} token'
-                          '${it.reasons.isEmpty ? '' : ' · ${it.reasons.join('，')}'}',
+                          tr.estimatedMemory(
+                            memoryTypeLabels[it.type] ?? it.type,
+                            it.tokens.toString(),
+                            it.reasons.isEmpty ? '' : ' · ${it.reasons.map(memoryReason).join(tr.listSeparator)}',
+                          ),
                           style: TextStyle(color: Wb.dim, fontSize: 10.5),
                         ),
                       ],
@@ -1271,7 +1331,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ),
           ),
         ),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('关闭'))],
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.close))],
       ),
     );
   }
@@ -1284,7 +1344,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Future<bool> _sendText(String text, {bool isCmd = false}) async {
     if (!_ready || _busy || _stopping || _uploading) return false;
     if (_scopeConflict) {
-      _notice('会话账号不匹配，请新建对话');
+      _notice(tr.accountMismatch);
       return false;
     }
     setState(() => _preparing = true);
@@ -1301,12 +1361,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (text.isEmpty) return false;
     final parts = draft.parts();
     if (draft.remaining(parts) < 0) {
-      _notice('消息太大，请缩短正文或分开发送图片。草稿已保留。');
+      _notice(tr.messageTooLarge);
       return false;
     }
 
     // ---- 智能记忆：发送前冻结本次选择，核对账号 / 项目 / 会话 / 输入版本 / 记忆版本。
     // 任何一项在异步过程中变了 → 放弃注入（并回滚刚写的记录），绝不把旧范围的记忆带出去。
+    Map<String, dynamic>? memoryScope;
     String memBlock = '';
     var memPicks = const <MemPick>[];
     var memTokens = 0;
@@ -1315,9 +1376,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final project0 = _projectId;
     final version = _mem.inputVersion;
     final requestedExperience = _experienceId;
+    final requestedRepeat = Set<String>.of(_mem.repeat);
     final skip = _mem.skipTurn || _privateTurn.hasMatch(text);
-    if (!isCmd && requestedExperience.isNotEmpty && (skip || !_memEnabled || owner0 == null)) {
-      _notice('本轮无法引用指定经验，已保留草稿');
+    if (!isCmd && (requestedExperience.isNotEmpty || requestedRepeat.isNotEmpty) &&
+        (skip || !_memEnabled || owner0 == null || owner0.isEmpty)) {
+      _notice(tr.selectionNotAvailable);
       return false;
     }
     final command = isCmd || text.startsWith('/');
@@ -1333,7 +1396,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (!mounted) return false;
       if (_ownerId != owner0) {
         await _loadMemSession();
-        _notice('登录状态已变化，本轮未发送。请确认账号后再试');
+        _notice(tr.accountChanged);
         return false;
       }
       if (!valid()) return false;
@@ -1342,10 +1405,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           await _refreshMemPreview();
         }
         if (!valid()) return false;
+        final turnId = 't_${DateTime.now().microsecondsSinceEpoch}';
         final sel = _mem.selection;
+        if (sel != null && sel.eligible && sel.stillValid(
+            inputVersion: version, sessionId: sid0, ownerId: owner0, projectId: project0)) {
+          // 仅在本机通道传递授权范围，不进入发给模型的内容。
+          memoryScope = {
+            'owner': owner0, 'projectId': project0, 'gen': sel.gen,
+            'turnId': turnId, 'excluded': _mem.excluded.toList(),
+          };
+        }
         if (sel != null && sel.items.isNotEmpty && sel.stillValid(
             inputVersion: version, sessionId: sid0, ownerId: owner0, projectId: project0)) {
-          final turnId = 't_${DateTime.now().microsecondsSinceEpoch}';
           Future<void> refund() async {
             try {
               await MemApi.rollback(owner: owner0, sessionId: sid0, turnId: turnId);
@@ -1354,7 +1425,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 _scheduleMemPreview();
               }
             } catch (_) {
-              _notice('这次记忆用量未能回退，请核对本轮引用');
+              _notice(tr.memoryRefundFailed);
             }
           }
 
@@ -1363,7 +1434,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               owner: owner0, projectId: project0, sessionId: sid0, turnId: turnId,
               gen: sel.gen, model: _modelId, input: text,
               lastQuery: _recentLearn.isEmpty ? '' : _recentLearn.last,
-              items: [for (final it in sel.items) {'id': it.id, 'revision': it.revision}],
+              items: [
+                for (final it in sel.items)
+                  {'id': it.id, 'revision': it.revision, if (it.repeated) 'repeat': true},
+              ],
             ).timeout(const Duration(seconds: 2));
             if (!valid()) {
               await refund();
@@ -1385,24 +1459,31 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               _refundTurn = null;
               if (mounted) setState(_mem.inputChanged);
               _scheduleMemPreview();
-              _notice('引用内容已变化，请核对后再发送');
+              _notice(tr.memoryChanged);
               return false;
             }
           } catch (_) {
             _refundTurn = null;
             // 原生队列会先处理已提交的写入，再退回同一轮的预留。
             unawaited(refund());
+            memoryScope = null;
             memBlock = '';
-          memPicks = const [];
-          memTokens = 0;
+            memPicks = const [];
+            memTokens = 0;
             if (!valid()) return false;
-            _notice('记忆服务暂不可用，本轮不追加记忆');
+            _notice(tr.memoryUnavailable);
           }
+        }
+        if (!requestedRepeat.every((id) => memPicks.any((it) => it.id == id && it.repeated))) {
+          if (_refundTurn != null) await _refundTurn!();
+          _refundTurn = null;
+          _notice(tr.repeatChanged);
+          return false;
         }
         if (requestedExperience.isNotEmpty && !memPicks.any((it) => it.id == requestedExperience)) {
           if (_refundTurn != null) await _refundTurn!();
           _refundTurn = null;
-          _notice('未能引用所选经验，可能已引用、已修改或超出预算。本轮未发送，请在对应项目的新对话中重试');
+          _notice(tr.experienceFailed);
           return false;
         }
         final prev = _lastTurnInfo;
@@ -1410,7 +1491,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (requestedExperience.isEmpty) {
           _learnOnSuccess = () {
             if (sid0 != _bus.sessionId || owner0 != _ownerId || project0 != _projectId || !_memEnabled) return;
-            unawaited(_runLearn(text, recent, prev));
+            unawaited(_runLearn(text, turnId, recent, prev));
             if (text.length <= 500) {
               _recentLearn.add(text);
               if (_recentLearn.length > 8) _recentLearn.removeAt(0);
@@ -1439,6 +1520,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _input.clear();
         _attach.clear();
         _mem.excluded.clear();
+        _mem.repeat.clear();
         _mem.skipTurn = false;
       }
     });
@@ -1446,6 +1528,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _toBottom(force: true);
     try {
       await _bus.prompt(text, parts: parts, memory: memBlock, memoryOwner: owner0,
+        memoryScope: memoryScope,
         experienceRevisions: {for (final p in memPicks) if (p.type == 'exp') p.id: p.revision},
       );
       return true;
@@ -1466,7 +1549,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       var name = (r['name'] ?? 'file').toString();
       var bytes = r['bytes'] as Uint8List?;
       if (bytes == null || bytes.isEmpty) {
-        _notice('这个文件是空的，请重新选择');
+        _notice(tr.emptyFile);
         return;
       }
       var image = ChatDraft.mime(name).startsWith('image/');
@@ -1477,15 +1560,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         final choice = await showDialog<String>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: const Text('图片超过消息大小限制'),
+            title: Text(tr.imageTooLarge),
             content: Text(compressible
-                ? '可压缩为静态 JPG 副本，原图不变。按文件添加会保留原图，但模型可能无法直接看图。'
-                : '请分开发送图片，或按文件添加原图。作为文件时模型可能无法直接看图。'),
+                ? tr.compressCopyHelp
+                : tr.sendImagesSeparately),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-              TextButton(onPressed: () => Navigator.pop(ctx, 'file'), child: const Text('按文件添加')),
+              TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
+              TextButton(onPressed: () => Navigator.pop(ctx, 'file'), child: Text(tr.attachAsFile)),
               if (compressible)
-                FilledButton(onPressed: () => Navigator.pop(ctx, 'jpg'), child: const Text('压缩副本')),
+                FilledButton(onPressed: () => Navigator.pop(ctx, 'jpg'), child: Text(tr.compressCopy)),
             ],
           ),
         );
@@ -1496,17 +1579,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             'bytes': bytes, 'maxBytes': available,
           });
           final stem = name.replaceFirst(RegExp(r'\.[^.]+$'), '');
-          name = '$stem-压缩.jpg';
+          name = tr.compressedName(stem.toString());
           if (bytes == null || bytes.isEmpty ||
               !_draft.canInline(AttachChip(name: name, path: '', isImage: true, bytes: bytes))) {
-            _notice('压缩后仍超出限制，请分开发送');
+            _notice(tr.compressionTooLarge);
             return;
           }
         }
       }
       final up = await rest.upload(name, bytes).timeout(const Duration(seconds: 30));
       final path = (up['path'] ?? '').toString();
-      if (path.isEmpty) throw Exception('上传没有返回路径');
+      if (path.isEmpty) throw Exception(tr.uploadMissingPath);
       if (!mounted || sid != _bus.sessionId) return;
       setState(() => _attach.add(AttachChip(
         name: (up['label'] ?? name).toString(),
@@ -1515,7 +1598,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         bytes: image ? bytes : null,
       )));
     } catch (e) {
-      _notice('添加附件失败：${_pretty(e)}');
+      _notice(tr.attachmentFailed(_pretty(e)));
     } finally {
       if (mounted) setState(() => _uploading = false);
       if (_pendingReconnect) _afterSkillsChange();
@@ -1604,7 +1687,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         final check = await MemApi.call('checkSession', {'owner': _ownerId, 'sessionId': id});
         if (!mounted) return;
         if (check['ok'] != true) {
-          _notice('会话账号不匹配，请新建对话');
+          _notice(tr.accountMismatch);
           return;
         }
       }
@@ -1643,7 +1726,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _lastTurnInfo = null;
       _toBottom(force: true);
     } catch (e) {
-      _notice('${id == null ? "新建" : "打开"}会话失败：${_pretty(e)}');
+      _notice(tr.chatActionFailed(id == null ? tr.create : tr.open, _pretty(e)));
     } finally {
       if (mounted) setState(() => _switching = false);
       if (_pendingReconnect) _afterSkillsChange();
@@ -1652,11 +1735,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   bool _canChangeSession() {
     if (_preparing || _restarting || _busy || _stopping) {
-      _notice('请等待当前回复完成，或先点停止');
+      _notice(tr.waitForReply);
       return false;
     }
     if (_uploading) {
-      _notice('正在添加附件，请稍候');
+      _notice(tr.attaching);
       return false;
     }
     return !_starting && !_needLogin && !_switching;
@@ -1773,7 +1856,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       await _bus.cancel();
       if (_active == turn) _finishTurn(stopped: true);
     } catch (e) {
-      if (_active == turn) _finishTurn(error: '无法确认引擎已停止，请检查执行结果。${_pretty(e)}');
+      if (_active == turn) _finishTurn(error: tr.stopUnconfirmed(_pretty(e)));
     } finally {
       if (mounted) setState(() => _stopping = false);
       if (_pendingReconnect) _afterSkillsChange();
@@ -1817,15 +1900,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _contexts.putIfAbsent(sid, ContextUsage.new).report(bot.percent!);
           }
         } else if (bot.manualCompact && bot.text.isEmpty) {
-          bot.text = bot.compact.cancelled ? '上下文压缩未完成' : '暂未收到压缩结果，请核对上下文用量。';
+          bot.text = bot.compact.cancelled ? tr.compactIncomplete : tr.compactNoResult;
         }
       }
       if (error != null) {
         bot.failed = true;
         final message = _pretty(error);
-        bot.text = bot.text.isEmpty ? '请求失败：$message' : '${bot.text}\n\n_(回复中断：$message)_';
-      } else if (stopped && bot.text.isEmpty) {
-        bot.text = '_已停止_';
+        bot.text = bot.text.isEmpty ? tr.requestFailed(message) : tr.interruptedReply(bot.text, message);
       }
       if (bot.ms == 0 && bot.t0 != null) {
         bot.ms = DateTime.now().difference(bot.t0!).inMilliseconds.clamp(1, 1 << 31);
@@ -1837,6 +1918,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     });
     final succeeded = error == null && !stopped;
     if (succeeded && !bot.isSummary && learn != null) learn();
+    // 回复期间可能已经输入下一条草稿。按需查询会改变本机预算和去重记录。
+    if (_memEnabled && _input.text.isNotEmpty && bot.tools.any((t) => t.isMemory)) {
+      _scheduleMemPreview();
+    }
     if (succeeded && bot.compact.succeeded && _memEnabled && _ownerId != null) {
       final sid = _bus.sessionId;
       if (sid != null && sid.isNotEmpty) {
@@ -1853,14 +1938,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _lastTurnInfo = null;
     if (succeeded && learn != null && !bot.isCmd && !bot.failed && bot.tools.isNotEmpty && _activeUserText.isNotEmpty) {
       final steps = <String>[];
-      for (final t in bot.tools) {
+      // 查询记忆和发现工具不是实际的手机操作步骤，不能再被学成操作经验。
+      final actions = bot.tools.where((t) => !t.isMemory && !t.isDiscovery);
+      for (final t in actions) {
         final n = t.name.trim();
         if (n.isNotEmpty) steps.add(n);
       }
       if (steps.isNotEmpty) {
         _lastTurnInfo = {
           'hadTools': true,
-          'toolsOk': bot.tools.every((t) => t.done && !t.failed && !t.stopped),
+          'toolsOk': actions.every((t) => t.done && !t.failed && !t.stopped),
           'goal': _activeUserText.length > 200 ? _activeUserText.substring(0, 200) : _activeUserText,
           'steps': steps.length > 8 ? steps.sublist(0, 8) : steps,
         };
@@ -1882,8 +1969,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (!mounted || _active != turn) return;
         _permissionIds.remove(key);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('授权回复失败：${_pretty(e)}'),
-          action: SnackBarAction(label: '重试', onPressed: () {
+          content: Text(tr.permissionReplyFailed(_pretty(e))),
+          action: SnackBarAction(label: tr.retry, onPressed: () {
             if (_active == turn) _queuePermission(key, ask);
           }),
         ));
@@ -1922,7 +2009,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final choices = PermissionChoice.fromAcp(params['options']);
     _queuePermission('acp:$id', (turn) async {
       final selected = await _choosePermission(
-          (title ?? '工具请求执行操作').toString(), input, choices);
+          (title ?? tr.toolPermissionRequest).toString(), input, choices);
       if (!mounted || _active != turn || _stopping) return;
       await _bus.reply(id, {
         'outcome': selected == null
@@ -1940,9 +2027,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final reason = result is Map ? result['stopReason'] : null;
       final rejected = reason == 'refusal';
       final err = e.json.containsKey('error') ? e.errorMessage : switch (reason) {
-        'refusal' => '引擎未接受本次请求',
-        'max_tokens' => '回复已达到长度上限',
-        'max_turn_requests' => '已达到本轮请求上限',
+        'refusal' => tr.requestNotAccepted,
+        'max_tokens' => tr.responseLimit,
+        'max_turn_requests' => tr.turnLimit,
         _ => null,
       };
       _finishTurn(error: err, stopped: reason == 'cancelled' || reason == 'canceled',
@@ -2133,7 +2220,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     required String decision,
     Map<String, dynamic>? answers,
   }) async {
-    if (toolCallId.isEmpty) throw StateError('引擎未提供工具调用编号');
+    if (toolCallId.isEmpty) throw StateError(tr.missingToolId);
     final params = <String, dynamic>{
       'sessionId': sessionId,
       'toolCallId': toolCallId,
@@ -2143,14 +2230,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (answers != null && answers.isNotEmpty) params['answers'] = answers;
     final response = await _bus.callAcp('_codebuddy.ai/resolveInterruption', params);
     if (response['resolved'] == false && response['queued'] != true) {
-      throw StateError('引擎尚未接收本次回复');
+      throw StateError(tr.answerNotReceived);
     }
   }
 
   void _askPermission(Map<String, dynamic> u, String sessionId) {
     final interruptionId = (u['interruptionId'] ?? '').toString();
     final toolName = (u['toolName'] ?? '').toString();
-    final reason = (u['reason'] ?? '请求执行操作').toString();
+    final reason = (u['reason'] ?? tr.permissionRequest).toString();
     final toolCallId = (u['toolCallId'] ??
         (interruptionId.isNotEmpty ? interruptionId : _lastToolCallId)).toString();
     final raw = (u['options'] as List?) ?? const [];
@@ -2204,7 +2291,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               child: FilledButton.tonalIcon(
                 onPressed: () => _toBottom(force: true),
                 icon: const Icon(Icons.arrow_downward, size: 16),
-                label: const Text('回到最新'),
+                label: Text(tr.jumpLatest),
               ),
             ),
           ),
@@ -2214,6 +2301,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    Localizations.localeOf(context); // Rebuild in place on a language change, keeping the chat and draft.
     final usage = _contexts[_bus.sessionId];
     final canAct = _ready && !_busy && !_stopping && !_uploading;
     return Scaffold(
@@ -2245,7 +2333,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                               height: 18,
                               child: CircularProgressIndicator(strokeWidth: 2)),
                           SizedBox(height: 12),
-                          Text(_startupText,
+                          Text(_startupLabel(),
                               style: TextStyle(color: Wb.dim, fontSize: 12.5)),
                         ],
                       ),
@@ -2257,7 +2345,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       : _chatWithJump(),
             ),
             if (_sessionDeleted && !_switching)
-              TextButton(onPressed: _openSession, child: const Text('原会话已删除，点此新建对话'))
+              TextButton(onPressed: _openSession, child: Text(tr.deletedStartNew))
             else if (!_starting && !_needLogin && _err == null)
               _composer(),
           ],
@@ -2269,7 +2357,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Future<void> _showSessions() async {
     final rest = _rest;
     if (rest == null || !_canChangeSession()) return;
-    await wbSheet(context, '会话', SessionsPanel(
+    await wbSheet(context, tr.chats, SessionsPanel(
       rest: rest,
       currentId: _bus.sessionId,
       onPick: _openSession,
@@ -2279,7 +2367,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   Future<void> _showCommands() async {
     if (!_canChangeSession()) return;
-    await wbSheet(context, '可用命令与技能', CommandsPanel(
+    await wbSheet(context, tr.commandsAndSkills, CommandsPanel(
       commands: _commands,
       onRun: (name) {
         Navigator.pop(context);
@@ -2306,37 +2394,37 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   style: TextStyle(
                       color: Wb.text, fontSize: 15, fontWeight: FontWeight.w600)),
             ),
-            item(Icons.forum_outlined, '会话', () {
+            item(Icons.forum_outlined, tr.chats, () {
               Navigator.pop(context);
               _showSessions();
             }),
-            item(Icons.bolt_outlined, '技能', () async {
+            item(Icons.bolt_outlined, tr.skills, () async {
               Navigator.pop(context);
               if (rest == null || !_canChangeSession()) return;
               var changed = false;
               var closed = false;
-              await wbSheet(context, '技能', SkillsPanel(rest: rest, onChanged: () {
+              await wbSheet(context, tr.skills, SkillsPanel(rest: rest, onChanged: () {
                 changed = true;
                 if (closed) _afterSkillsChange();
               }));
               closed = true;
               if (changed) _afterSkillsChange();
             }),
-            item(Icons.memory_outlined, '记忆', () async {
+            item(Icons.memory_outlined, tr.memory, () async {
               Navigator.pop(context);
               await _openMemoryCenter();
             }),
-            item(Icons.usb, '无线调试', () async {
+            item(Icons.usb, tr.wirelessDebug, () async {
               Navigator.pop(context);
               if (rest == null) return;
-              await wbSheet(context, '无线调试', AdbPanel(rest: rest));
+              await wbSheet(context, tr.wirelessDebug, AdbPanel(rest: rest));
             }),
-            item(Icons.extension_outlined, '连接器', () async {
+            item(Icons.extension_outlined, tr.connectors, () async {
               Navigator.pop(context);
               if (rest == null || !_canChangeSession()) return;
               await wbSheet(
                   context,
-                  '连接器 · 飞书',
+                  tr.feishuConnector,
                   ConnectorPanel(
                     rest: rest,
                     // ★ 引擎重启后重新接上 ACP 连接。
@@ -2344,36 +2432,47 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     //   但**不新建会话** —— 对话记录留着，主人能接着聊。
                     onEngineRestarted: () async {
                       await _boot(reconnect: true);
-                      if (!_ready) throw StateError('会话还未重新连接');
+                      if (!_ready) throw StateError(tr.chatNotReconnected);
                     },
                   ));
             }),
-            item(Icons.smartphone, '虚拟屏', () async {
+            item(Icons.smartphone, tr.virtualDisplay, () async {
               Navigator.pop(context);
               if (rest == null) return;
-              await wbSheet(context, '虚拟屏', VscreenPanel(rest: rest));
+              await wbSheet(context, tr.virtualDisplay, VscreenPanel(rest: rest));
             }),
-            item(Icons.terminal_outlined, '可用命令', () {
+            item(Icons.terminal_outlined, tr.commands, () {
               Navigator.pop(context);
               _showCommands();
             }),
-            item(Icons.compress, '压缩上下文', () async {
+            item(Icons.compress, tr.compact, () async {
               Navigator.pop(context);
               await _compactContext();
             }),
-            item(Icons.donut_small_outlined, '用量统计', () async {
+            item(Icons.donut_small_outlined, tr.usage, () async {
               Navigator.pop(context);
-              await wbSheet(context, '积分用量', UsagePanel(usage: _usage));
+              await wbSheet(context, tr.creditUsage, UsagePanel(usage: _usage));
             }),
-            item(Icons.palette_outlined, '外观', () async {
+            ListTile(
+              key: const ValueKey('language-menu'),
+              leading: Icon(Icons.translate, size: 18, color: Wb.dim),
+              title: Text(tr.language, style: TextStyle(color: Wb.text, fontSize: 13.5)),
+              trailing: Text(AppLanguages.names[languages.locale.languageCode]!,
+                  style: TextStyle(color: Wb.dim, fontSize: 12)),
+              onTap: () {
+                Navigator.pop(context);
+                showLanguagePicker(context);
+              },
+            ),
+            item(Icons.palette_outlined, tr.appearance, () async {
               Navigator.pop(context);
-              await wbSheet(context, '外观', const AppearancePanel());
+              await wbSheet(context, tr.appearance, const AppearancePanel());
             }),
-            item(Icons.tune, '运行环境', () async {
+            item(Icons.tune, tr.runtime, () async {
               Navigator.pop(context);
               await wbSheet(
                   context,
-                  '运行环境',
+                  tr.runtime,
                   EnvPanel(
                     env: _env,
                     rest: _rest,
@@ -2384,11 +2483,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   ));
             }),
             const Divider(height: 18),
-            item(Icons.add_comment_outlined, '新建对话', () {
+            item(Icons.add_comment_outlined, tr.newChat, () {
               Navigator.pop(context);
               _openSession();
             }),
-            item(Icons.refresh, '重连引擎', () {
+            item(Icons.refresh, tr.reconnectEngine, () {
               Navigator.pop(context);
               _retry();
             }),
@@ -2455,7 +2554,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               padding: const EdgeInsets.only(left: 6),
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: width * .30),
-                child: Text('会话累计 ${fmtCredits(_sessionCredits)} 积分', maxLines: 2,
+                child: Text(tr.chatCredits((fmtCredits(_sessionCredits)).toString()), maxLines: 2,
                     overflow: TextOverflow.ellipsis, style: TextStyle(color: Wb.dim, fontSize: 10.5)),
               ),
             ),
@@ -2470,7 +2569,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /// 智能判断 / 不再询问 / 全部放行 / 完全控制。点开可以改。
   Widget _modeChip() {
     final raw = (_cfg('mode') ?? 'default').toString();
-    final cn = kModeCn[raw] ?? raw;
+    final cn = modeLabels[raw] ?? raw;
     // 越宽松的档位越显眼：全部放行 / 完全控制 用警告色
     final loose = raw == 'bypassPermissions' ||
         raw == 'fullAccess' ||
@@ -2503,7 +2602,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Future<void> _openConfigSheet() async {
     await wbSheet(
       context,
-      '模型与参数',
+      tr.modelSettings,
       ConfigPanel(
         options: _configOptions,
         values: _cfgValues,
@@ -2516,7 +2615,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Future<void> _openModelSheet() async {
     if (_models.isEmpty) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('还没拿到模型列表，先发一条消息或重连引擎')));
+          .showSnackBar(SnackBar(content: Text(tr.modelListMissing)));
       return;
     }
     final picked = await showModalBottomSheet<String>(
@@ -2536,11 +2635,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
               child: Row(
                 children: [
-                  Text('选择模型',
+                  Text(tr.chooseModel,
                       style: TextStyle(
                           color: Wb.text, fontSize: 14, fontWeight: FontWeight.w600)),
                   const Spacer(),
-                  Text('${_models.length} 个可用',
+                  Text(tr.availableCount(_models.length.toString()),
                       style: TextStyle(color: Wb.dim, fontSize: 10.5)),
                 ],
               ),
@@ -2557,8 +2656,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   final meta = m['_meta'] is Map ? m['_meta'] as Map : const {};
                   final rate = _modelRate(m);
                   final caps = <String>[
-                    if (meta['supportsImages'] == true) '图片',
-                    if (meta['supportsReasoning'] == true) '思考',
+                    if (meta['supportsImages'] == true) tr.images,
+                    if (meta['supportsReasoning'] == true) tr.reasoning,
                     if (meta['maxInputTokens'] is num)
                       '${((meta['maxInputTokens'] as num) / 1000).round()}k',
                   ];
@@ -2623,7 +2722,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() => _modelId = old);
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('切换失败：$e')));
+          .showSnackBar(SnackBar(content: Text(tr.switchFailed(e.toString()))));
     }
   }
 
@@ -2637,40 +2736,51 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             builder: (c) => IconButton(
               onPressed: () => Scaffold.of(c).openDrawer(),
               icon: Icon(Icons.menu, size: 20, color: Wb.dim),
-              tooltip: '菜单',
+              tooltip: tr.menu,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints.tightFor(width: 34, height: 34),
             ),
           ),
           const SizedBox(width: 2),
           Expanded(
-            child: LayoutBuilder(builder: (_, box) {
-              if (box.maxWidth < 82) {
-                return Align(alignment: Alignment.centerLeft,
-                    child: Icon(Icons.auto_awesome, size: 20, color: Wb.accent,
-                        semanticLabel: 'WorkBuddy'));
-              }
-              return FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Row(children: [
-                  if (box.maxWidth > 116) ...[
-                    Icon(Icons.auto_awesome, size: 16, color: Wb.accent),
-                    const SizedBox(width: 6),
-                  ],
-                  Text('WorkBuddy', style: TextStyle(
-                      color: Wb.text, fontSize: 15, fontWeight: FontWeight.w600)),
-                ]),
+            child: LayoutBuilder(builder: (_, bar) {
+              return Row(
+                children: [
+                  Expanded(
+                    child: LayoutBuilder(builder: (_, box) {
+                      if (box.maxWidth < 66) {
+                        return Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Icon(Icons.auto_awesome, size: 20, color: Wb.accent, semanticLabel: 'WorkBuddy'),
+                        );
+                      }
+                      return FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Row(children: [
+                          if (box.maxWidth > 116) ...[
+                            Icon(Icons.auto_awesome, size: 16, color: Wb.accent),
+                            const SizedBox(width: 6),
+                          ],
+                          Text('WorkBuddy', style: TextStyle(
+                              color: Wb.text, fontSize: 15, fontWeight: FontWeight.w600)),
+                        ]),
+                      );
+                    }),
+                  ),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: bar.maxWidth * .82),
+                    child: FittedBox(fit: BoxFit.scaleDown, child: _segmented()),
+                  ),
+                ],
               );
             }),
           ),
-          const SizedBox(width: 8),
-          _segmented(),
           IconButton(
             onPressed: _ready && !_busy && !_uploading && !_stopping ? _openSession : null,
             icon: const Icon(Icons.add_comment_outlined, size: 20),
             color: Wb.dim,
-            tooltip: '新建对话',
+            tooltip: tr.newChat,
           ),
         ],
       ),
@@ -2700,12 +2810,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         borderRadius: BorderRadius.circular(9),
         border: Border.all(color: Wb.line),
       ),
-      child: Row(children: [
-        item('对话', !_trajectory, () {
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        item(tr.chat, !_trajectory, () {
           setState(() => _trajectory = false);
           _toBottom();
         }),
-        item('轨迹', _trajectory, () => setState(() => _trajectory = true)),
+        item(tr.timeline, _trajectory, () => setState(() => _trajectory = true)),
       ]),
     );
   }
@@ -2741,7 +2851,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 borderRadius: BorderRadius.circular(7),
                 border: Border.all(color: Wb.line),
               ),
-              child: Text('停止',
+              child: Text(tr.stop,
                   style: TextStyle(color: Wb.dim, fontSize: 12)),
             ),
           ),
@@ -2753,53 +2863,62 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String _islandText(int steps) {
     final bot = _msgs.isEmpty ? null : _msgs.last;
     final thinking = (bot?.text ?? '').isEmpty;
-    if (_stopping) return '正在停止…';
-    if (bot?.manualCompact == true) return '正在压缩上下文…';
+    if (_stopping) return tr.stopping;
+    if (bot?.manualCompact == true) return tr.compacting;
     if (steps == 0 || bot!.tools.every((tool) => tool.done)) {
-      return thinking ? '思考中…' : '正在输出…';
+      return thinking ? tr.thinking : tr.writing;
     }
-    return '第 $steps 步 · 正在执行工具';
+    return tr.stepRunning(steps.toString());
   }
 
-  static const _siteCN = {
-    'internal': '微信登录',
+  static Map<String, String> get _siteNames => {
+    'internal': tr.wechatLogin,
     'external': 'Google / GitHub',
-    'selfhosted': '公司统一认证',
+    'selfhosted': tr.companyLogin,
     'iOA': 'iOA',
   };
-  static const _siteHint = {
-    'internal': '国内账号选这个',
-    'external': '海外账号',
-    'selfhosted': '企业域名',
-    'iOA': '仅腾讯内部',
+  static Map<String, String> get _siteHint => {
+    'internal': tr.chinaAccount,
+    'external': tr.internationalAccount,
+    'selfhosted': tr.enterpriseDomain,
+    'iOA': tr.tencentOnly,
   };
 
   Widget _loginView() {
     // 站点以引擎返回的 loginMethods 为准；拿不到时才退回内置四个
     final sites = _loginMethods.isNotEmpty
         ? _loginMethods.map((m) => (m['id'] ?? '').toString()).where((e) => e.isNotEmpty).toList()
-        : _siteCN.keys.toList();
+        : _siteNames.keys.toList();
     // 选中的站点不在引擎列表里（或还没拿到），默认第一个
     final sel = sites.contains(_loginSite) ? _loginSite : (sites.isEmpty ? 'internal' : sites.first);
 
     Widget line(String k, String v, {Color? c}) => Padding(
           padding: const EdgeInsets.only(top: 4),
-          child: Text('$k：$v',
+          child: Text('$k${tr.labelSeparator}$v',
               style: TextStyle(color: c ?? Wb.dim, fontSize: 10.5, height: 1.5)),
         );
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 48, 20, 20),
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
       children: [
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: TextButton.icon(
+            key: const ValueKey('login-language'),
+            onPressed: () => showLanguagePicker(context),
+            icon: const Icon(Icons.translate, size: 18),
+            label: Text(AppLanguages.names[languages.locale.languageCode]!),
+          ),
+        ),
         Center(child: Icon(Icons.auto_awesome, color: Wb.accent, size: 30)),
         const SizedBox(height: 14),
         Center(
-          child: Text('登录 WorkBuddy 账号',
+          child: Text(tr.loginTitle,
               style: TextStyle(color: Wb.text, fontSize: 16, fontWeight: FontWeight.w600)),
         ),
         const SizedBox(height: 8),
         Center(
-          child: Text('选择账号类型，登录完成后将自动返回对话。\n建议在应用内登录，避免切换应用时连接中断。',
+          child: Text(tr.loginHint,
               textAlign: TextAlign.center,
               style: TextStyle(color: Wb.dim, fontSize: 11.5, height: 1.6)),
         ),
@@ -2819,10 +2938,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(_siteCN[id] ?? id,
+                    child: Text(_siteNames[id] ?? id,
                         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
                   ),
-                  Text(_siteHint[id] ?? '', style: TextStyle(color: Wb.dim, fontSize: 10.5)),
+                  const SizedBox(width: 8),
+                  Flexible(child: Text(_siteHint[id] ?? '', textAlign: TextAlign.end,
+                      style: TextStyle(color: Wb.dim, fontSize: 10.5))),
                 ],
               ),
             ),
@@ -2835,12 +2956,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             padding: const EdgeInsets.symmetric(vertical: 13),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
-          child: Text(_loginBusy ? '正在打开登录页…' : '在本应用内登录'),
+          child: Text(_loginBusy ? tr.openingSignIn : tr.signInHere),
         ),
         const SizedBox(height: 6),
         TextButton(
           onPressed: _loginBusy ? null : () => _startLogin(sel, external: true),
-          child: const Text('用系统浏览器打开（不推荐）', style: TextStyle(fontSize: 11.5)),
+          child: Text(tr.browserSignIn, style: TextStyle(fontSize: 11.5)),
         ),
         if (_loginTip.isNotEmpty)
           Padding(
@@ -2860,14 +2981,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('诊断', style: TextStyle(color: Wb.text, fontSize: 11, fontWeight: FontWeight.w600)),
-              line('本次站点', '$sel（${_siteCN[sel] ?? sel}）'),
-              if (_loginHost.isNotEmpty) line('登录页域名', _loginHost),
+              Text(tr.diagnostics, style: TextStyle(color: Wb.text, fontSize: 11, fontWeight: FontWeight.w600)),
+              line(tr.selectedSite, '$sel · ${_siteNames[sel] ?? sel}'),
+              if (_loginHost.isNotEmpty) line(tr.loginDomain, _loginHost),
               if (_loginMethods.isNotEmpty)
-                line('引擎支持的站点',
-                    _loginMethods.map((m) => '${_siteCN[(m['id'] ?? '').toString()] ?? m['id']}').join('、')),
+                line(tr.supportedSites,
+                    _loginMethods.map((m) => '${_siteNames[(m['id'] ?? '').toString()] ?? m['id']}').join(tr.listSeparator)),
               if (_loginErr.isNotEmpty)
-                line('引擎报错', _loginErr, c: Wb.warn),
+                line(tr.engineError, _loginErr, c: Wb.warn),
             ],
           ),
         ),
@@ -2877,11 +2998,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _loginTimer?.cancel();
             setState(() {
               _needLogin = false;
-              _loginTip = '';
+              _loginLabel = () => '';
             });
             _boot();
           },
-          child: const Text('我已登录，重新连接', style: TextStyle(fontSize: 12)),
+          child: Text(tr.signedInReconnect, style: TextStyle(fontSize: 12)),
         ),
       ],
     );
@@ -2901,7 +3022,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() {
       _loginSite = site;
       _loginBusy = true;
-      _loginTip = '正在取登录链接…';
+      _loginLabel = () => tr.gettingSignInLink;
       _loginErr = '';
     });
     try {
@@ -2909,8 +3030,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (!mounted || !_needLogin) return;
       final url = (d['authUrl'] ?? '').toString();
       if (url.isEmpty) {
-        setState(() => _loginTip =
-            '引擎没给登录链接：${d['loginError'] ?? 'authUrl 为空'}');
+        setState(() => _loginLabel = () =>
+            tr.missingLoginUrl((d['loginError'] ?? tr.emptyAuthUrl).toString()));
         return;
       }
       try {
@@ -2921,16 +3042,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (external) {
         await _native.invokeMethod('openUrl', {'url': url});
         if (!mounted || !_needLogin) return;
-        setState(() => _loginTip = '请在浏览器完成登录，然后回到 WorkBuddy。');
+        setState(() => _loginLabel = () => tr.finishBrowserLogin);
       } else {
         await _native.invokeMethod('openLogin', {'url': url});
         if (!mounted || !_needLogin) return;
-        setState(() => _loginTip = '正在检查登录结果…');
+        setState(() => _loginLabel = () => tr.checkingSignIn);
         await _checkLoginOnce();
       }
       if (mounted && _needLogin) _pollLogin();
     } catch (e) {
-      if (mounted) setState(() => _loginTip = '登录失败：${_pretty(e)}');
+      if (mounted) setState(() => _loginLabel = () => tr.signInFailed(_pretty(e)));
     } finally {
       if (mounted) setState(() => _loginBusy = false);
     }
@@ -2946,7 +3067,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (!mounted || !_needLogin) return;
         setState(() {
           _needLogin = false;
-          _loginTip = '';
+          _loginLabel = () => '';
         });
         await _boot();
       }
@@ -2975,20 +3096,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           if (!mounted || !_needLogin) return;
           setState(() {
             _needLogin = false;
-            _loginTip = '';
+            _loginLabel = () => '';
           });
           await _boot();
           return;
         }
         if (mounted && n % 5 == 0) {
-          setState(() => _loginTip = '还在等待登录结果'
-              '${(st['loginError'] ?? '') != '' ? '：${st['loginError']}' : ''}');
+          final detail = (st['loginError'] ?? '').toString();
+          setState(() => _loginLabel = () =>
+              tr.waitingForSignIn(detail.isEmpty ? '' : '${tr.labelSeparator}$detail'));
         }
       } catch (_) {}
       if (t.isActive && n >= 100) {
         t.cancel();
         if (mounted && _needLogin) {
-          setState(() => _loginTip = '登录等待超时。已完成登录请点下方重新连接，也可以重新登录。');
+          setState(() => _loginLabel = () => tr.loginTimedOut);
         }
       }
     });
@@ -3003,7 +3125,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           children: [
             Icon(Icons.auto_awesome, size: 32, color: Wb.accent),
             const SizedBox(height: 16),
-            Text('今天想做什么？', textAlign: TextAlign.center,
+            Text(tr.emptyChatTitle, textAlign: TextAlign.center,
                 style: TextStyle(color: Wb.text, fontWeight: FontWeight.w600, fontSize: 19)),
             const SizedBox(height: 16),
             Wrap(
@@ -3013,13 +3135,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   onPressed: _ready && !_uploading ? _showSessions : null,
                   style: OutlinedButton.styleFrom(side: BorderSide(color: Wb.line)),
                   icon: const Icon(Icons.history, size: 17),
-                  label: const Text('历史会话', style: TextStyle(fontSize: 13)),
+                  label: Text(tr.chatHistory, style: TextStyle(fontSize: 13)),
                 ),
                 OutlinedButton.icon(
                   onPressed: _ready && !_uploading ? _showCommands : null,
                   style: OutlinedButton.styleFrom(side: BorderSide(color: Wb.line)),
                   icon: const Icon(Icons.terminal, size: 17),
-                  label: const Text('查看命令', style: TextStyle(fontSize: 13)),
+                  label: Text(tr.viewCommands, style: TextStyle(fontSize: 13)),
                 ),
               ],
             ),
@@ -3070,7 +3192,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     child: InkWell(
                       onTap: () => _showMemRefsOfMessage(m),
                       child: Text(
-                        '引用记忆 ${m.memoryRefs.length} 条 · 预计 $refTokens token',
+                        tr.memoriesUsed(m.memoryRefs.length.toString(), refTokens.toString()),
                         style: TextStyle(color: Wb.accent, fontSize: 10.5),
                       ),
                     ),
@@ -3101,11 +3223,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           if (m.text.isNotEmpty) _answerLine(m),
           if (m.text.isEmpty && !m.streaming)
             Text(
-                m.isSummary
-                    ? '（上下文已压缩）'
+                m.stopped ? tr.stopped : m.isSummary
+                    ? tr.compactedNote
                     : m.isCmd
-                        ? '✓ 命令已执行（引擎本地处理，不会产生回复文本）'
-                        : '（没有返回内容）',
+                        ? tr.localCommandDone
+                        : tr.noResponse,
                 style: TextStyle(
                     color: m.isSummary || m.isCmd ? Wb.ok : Wb.dim, fontSize: 13)),
           if (!m.streaming) _footLine(m),
@@ -3113,7 +3235,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             TextButton.icon(
               onPressed: _ready && !_uploading ? _retry : null,
               icon: const Icon(Icons.refresh, size: 16),
-              label: const Text('重连引擎'),
+              label: Text(tr.reconnectEngine),
             ),
         ],
       ),
@@ -3138,7 +3260,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         tilePadding: EdgeInsets.zero,
         childrenPadding: EdgeInsets.zero,
         dense: true,
-        title: Text('回答 · ${text.length} 字',
+        title: Text(tr.answerLength(text.length.toString()),
             style: TextStyle(color: Wb.dim, fontSize: 11.5)),
         children: [body],
         onExpansionChanged: (v) => m.bodyOpen = v,
@@ -3199,7 +3321,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             Icon(Icons.psychology_outlined,
                 size: 14, color: Wb.dim.withValues(alpha: 0.9)),
             const SizedBox(width: 6),
-            Text('已思考 · $n 字',
+            Text(tr.thoughtLength(n.toString()),
                 style: TextStyle(
                     color: Wb.dim.withValues(alpha: 0.95),
                     fontSize: 11.5,
@@ -3242,12 +3364,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final stopped = m.tools.any((t) => t.stopped) || (pending > 0 && m.stopped);
     final running = pending > 0 && m.streaming;
     final complete = !stopped && pending == 0 && failed == 0;
-    final status = running ? '执行中 · 剩余 $pending 步'
-        : stopped ? '已停止' : pending > 0 ? '未完成' : complete ? '已完成' : '';
+    final status = running ? tr.runningStepsLeft(pending.toString())
+        : stopped ? tr.stopped : pending > 0 ? tr.unfinished : complete ? tr.completed : '';
     final label = [
       if (status.isNotEmpty) status,
-      '${m.tools.length} 次工具调用',
-      if (failed > 0) '$failed 个失败',
+      tr.toolCallCount(m.tools.length.toString()),
+      if (m.tools.any((t) => t.isMemory)) tr.localMemory,
+      if (failed > 0) tr.failureCount(failed.toString()),
     ].join(' · ');
     return Theme(
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -3278,7 +3401,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   ),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: Text('${t.state(m)} · ${t.name}',
+                    child: Text('${t.state(m)} · ${t.displayName}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -3300,11 +3423,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       padding: const EdgeInsets.only(top: 8),
       child: Text(
           [
-            if (m.stopped && m.text != '_已停止_') '已停止',
-            if (m.ms > 0) '$cost 秒',
-            if (!m.replayed) '${m.tools.length} 步',
-            if (m.credits != null) '本轮 ${fmtCredits(m.credits!)} 积分',
-            if (m.percent != null) '上下文 ${m.percent}%',
+            if (m.stopped && m.text.isNotEmpty) tr.stopped,
+            if (m.ms > 0) tr.secondsShort(cost.toString()),
+            if (!m.replayed) tr.stepCount(m.tools.length.toString()),
+            if (m.credits != null) tr.turnCredits(fmtCredits(m.credits!)),
+            if (m.percent != null) tr.contextPercent(m.percent.toString()),
           ].join(' · '),
           style: TextStyle(color: Wb.dim.withValues(alpha: 0.75), fontSize: 11)),
     );
@@ -3325,21 +3448,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         continue;
       }
       if (m.thoughts.isNotEmpty) {
-        rows.add(_step('思考', '${m.thoughts.length} 字', Wb.dim));
+        rows.add(_step(tr.reasoning, tr.charCount(m.thoughts.length.toString()), Wb.dim));
       }
       for (var i = 0; i < m.tools.length; i++) {
         final t = m.tools[i];
-        rows.add(_step('第 ${i + 1} 步', '${t.state(m)} · ${t.name}', t.color));
+        rows.add(_step(tr.stepNumber((i + 1).toString()), '${t.state(m)} · ${t.displayName}', t.color));
       }
-      if (m.text.isNotEmpty || m.isSummary) {
-        final state = m.stopped ? '已停止' : m.streaming ? '输出中' : m.failed ? '已中断' : '已完成';
-        final label = m.isSummary ? '上下文已压缩' : m.text == '_已停止_' ? '已停止' : '${m.text.length} 字 · $state';
-        rows.add(_step('回复', label, m.failed ? Wb.err : m.stopped ? Wb.dim : Wb.accent));
+      if (m.text.isNotEmpty || m.isSummary || m.stopped) {
+        final state = m.stopped ? tr.stopped : m.streaming ? tr.streaming : m.failed ? tr.interrupted : tr.completed;
+        final label = m.isSummary ? tr.contextCompacted : m.stopped && m.text.isEmpty ? tr.stopped : tr.charsAndState(m.text.length.toString(), state);
+        rows.add(_step(tr.reply, label, m.failed ? Wb.err : m.stopped ? Wb.dim : Wb.accent));
       }
     }
     if (rows.isEmpty) {
       return Center(
-          child: Text('还没有步骤', style: TextStyle(color: Wb.dim, fontSize: 13)));
+          child: Text(tr.noSteps, style: TextStyle(color: Wb.dim, fontSize: 13)));
     }
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
@@ -3378,14 +3501,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           children: [
             Icon(Icons.cloud_off, color: Wb.warn, size: 30),
             const SizedBox(height: 12),
-            Text('连不上引擎\n$_err',
+            Text(tr.engineOffline(_err.toString()),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Wb.dim, fontSize: 12.5, height: 1.6)),
             const SizedBox(height: 16),
-            OutlinedButton(onPressed: _retry, child: const Text('重试')),
+            OutlinedButton(onPressed: _retry, child: Text(tr.retry)),
             if (_rest != null && _bus.sessionId != null)
               TextButton(onPressed: _switching ? null : _openSession,
-                  child: const Text('另开新对话')),
+                  child: Text(tr.startAnotherChat)),
           ],
         ),
       ),
@@ -3403,20 +3526,28 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         mainAxisSize: MainAxisSize.min,
         children: [
           _statusRow(),
-          if (_memEnabled && !_mem.skipTurn && _mem.selection != null && _mem.selection!.items.isNotEmpty)
+          if (_memEnabled && !_mem.skipTurn && _mem.selection != null &&
+              (_mem.selection!.items.isNotEmpty || _mem.selection!.previous.isNotEmpty))
             MemoryRefBar(
+              previousCount: _mem.selection!.previous.length,
+              canRepeat: _mem.selection!.canRepeat,
+              hasRepeat: _mem.selection!.items.any((it) => it.repeated),
               count: _mem.selection!.items.length,
               tokens: _mem.selection!.totalTokens,
               onOpen: _openMemPreviewSheet,
             ),
             if (_memEnabled && !_mem.skipTurn && _mem.selection?.items.isEmpty == true &&
+                _mem.selection!.previous.isEmpty &&
                 _input.text.trim().isNotEmpty && !_input.text.trim().startsWith('/'))
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
                   onPressed: () => setState(_mem.skipThisTurn),
                   icon: Icon(Icons.psychology_outlined, size: 14, color: Wb.dim),
-                  label: Text('未引用记忆 · 点此跳过学习', style: TextStyle(color: Wb.dim, fontSize: 11)),
+                  label: Text(_mem.selection!.budgetLimited
+                      ? tr.memoryBudgetSkip
+                      : tr.memoryNoneSkip,
+                      style: TextStyle(color: Wb.dim, fontSize: 11)),
                 ),
               ),
             if (_memEnabled && _mem.skipTurn && _input.text.trim().isNotEmpty)
@@ -3428,14 +3559,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   _scheduleMemPreview();
                 },
                 icon: Icon(Icons.psychology_outlined, size: 14, color: Wb.dim),
-                label: Text('本轮不追加、不学习 · 点此恢复', style: TextStyle(color: Wb.dim, fontSize: 11)),
+                label: Text(tr.memorySkipped, style: TextStyle(color: Wb.dim, fontSize: 11)),
               ),
             ),
           if (_failedDrafts.containsKey(_bus.sessionId))
             TextButton.icon(
               onPressed: _ready && !_uploading ? _swapFailedDraft : null,
               icon: const Icon(Icons.swap_horiz, size: 17),
-              label: const Text('还有一份草稿，点此切换'),
+              label: Text(tr.switchDraft),
             ),
           if (_attach.isNotEmpty)
             SingleChildScrollView(
@@ -3465,7 +3596,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               IconButton(
-                tooltip: _uploading ? '正在添加附件' : '添加附件',
+                tooltip: _uploading ? tr.addingAttachment : tr.addAttachment,
                 onPressed: _ready && !_uploading ? _pickAttach : null,
                 icon: const Icon(Icons.attach_file, size: 21),
                 color: Wb.dim,
@@ -3486,8 +3617,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     style: TextStyle(color: Wb.text, fontSize: 14, height: 1.5),
                     textInputAction: TextInputAction.newline,
                     decoration: InputDecoration(
-                      hintText: _uploading ? '正在添加附件…'
-                          : _attach.isEmpty ? '发消息，或 / 调用命令' : '请说明要如何处理附件',
+                      hintText: _uploading ? tr.uploadingAttachment
+                          : _attach.isEmpty ? tr.composerHint : tr.attachmentHint,
                       hintMaxLines: 1,
                       hintStyle: TextStyle(color: Wb.dim.withValues(alpha: 0.9), fontSize: 13),
                       border: InputBorder.none,
@@ -3502,7 +3633,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 builder: (_, value, child) {
                   final canSend = _ready && !_uploading && !_stopping && value.text.trim().isNotEmpty;
                   return IconButton.filled(
-                    tooltip: _busy ? '停止回复' : '发送',
+                    tooltip: _busy ? tr.stopReply : tr.send,
                     onPressed: _busy ? (_stopping ? null : _stop) : (canSend ? _send : null),
                     style: IconButton.styleFrom(
                       backgroundColor: _busy ? Wb.surfaceHi : Wb.accent,

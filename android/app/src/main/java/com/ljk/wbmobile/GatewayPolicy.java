@@ -7,7 +7,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 final class GatewayPolicy {
-    enum Route { STATIC, OPENAI, EXEC, MCP, PROXY, CONFIG, CONNECTORS, ADB, VSCREEN,
+    enum Route { STATIC, OPENAI, EXEC, MCP, MEMORY_MCP, PROXY, CONFIG, CONNECTORS, ADB, VSCREEN,
         ENV, SKILLS, PLUGINS, DIAG, ATTACH, MEMORY, EXPMEM, UNKNOWN }
 
     private static final Pattern STATIC = Pattern.compile(
@@ -17,6 +17,7 @@ final class GatewayPolicy {
             + "|plugins/(?:marketplaces/browse|uninstall)|sessions(?:/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,255}(?:/history|/replay|/rename)?)?)");
     private static final SecureRandom RANDOM = new SecureRandom();
     final String app = randomToken();
+    final String memoryMcp = randomToken(); // 仅本进程，随聊天 ACP 会话注册，不写文件。
     final String exec, mcp, openai;
     private String web;
     private long webStart;
@@ -57,6 +58,7 @@ final class GatewayPolicy {
             case "/_exec": return Route.EXEC;
             case "/_cfg": return Route.CONFIG;
             case "/mcp": return Route.MCP;
+            case "/mcp/memory": return Route.MEMORY_MCP;
             case "/_diag": return Route.DIAG;
             case "/_attach": return Route.ATTACH;
             case "/_memory": return Route.MEMORY;
@@ -103,6 +105,7 @@ final class GatewayPolicy {
             case EXEC: return matches(exec, key) ? 0 : 403;
             case EXPMEM: return matches(exec, key) ? 0 : 403;
             case MCP: return matches(mcp, key) ? 0 : 401;
+            case MEMORY_MCP: return matches(memoryMcp, key) ? 0 : 401;
             case UNKNOWN: return 404;
             case VSCREEN:
                 if (matches(exec, key)) return 0;

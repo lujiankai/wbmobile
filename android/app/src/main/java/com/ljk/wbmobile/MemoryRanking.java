@@ -62,6 +62,7 @@ final class MemoryRanking {
         String appPackage = "";
         String appVersion = "";
         String state = "active";      // active | disabled | trashed
+        Boolean shareBody; // null 仅兼容旧导入的 Markdown，手动备注默认不外发。
         String source = "manual";     // manual | chat | legacy | import | auto
         String sourceSession = "";
         String sourceTurn = "";
@@ -92,6 +93,7 @@ final class MemoryRanking {
         String lastQuery = "";
         String experienceId = "";
         Set<String> excluded = new HashSet<>();
+        Set<String> repeat = new HashSet<>();
         /** 当前会话当前上下文代次里已经注入过的记忆：id -> revision */
         Map<String, Integer> injected = new LinkedHashMap<>();
         /** 两次压缩之间还剩多少预计 token 可用（1000 - 已追加）。 */
@@ -106,10 +108,12 @@ final class MemoryRanking {
         int tokens;
         double score;
         List<String> reasons;
+        boolean repeated;
     }
 
     static class Result {
         List<Pick> picks = new ArrayList<>();
+        List<Pick> previous = new ArrayList<>();
         int totalTokens = 0;
         String block = "";
         List<String> lines = new ArrayList<>();
@@ -139,7 +143,11 @@ final class MemoryRanking {
     static String oneLine(String s, int max) {
         if (s == null) return "";
         String t = s.replaceAll("\\s+", " ").trim();
-        if (t.length() > max) t = t.substring(0, Math.max(0, max - 1)) + "…";
+        if (t.length() > max) {
+            int end = Math.max(0, max - 1);
+            if (end > 0 && Character.isHighSurrogate(t.charAt(end - 1))) end--;
+            t = t.substring(0, end) + "…";
+        }
         return t;
     }
 
@@ -187,11 +195,14 @@ final class MemoryRanking {
     private static final Set<String> CJK_STOP_WORDS = new HashSet<>(Arrays.asList(
             "帮我", "一个", "这个", "那个", "什么", "怎么", "怎样", "如何", "可以", "一下", "我们", "你们", "他们",
             "现在", "今天", "如果", "因为", "所以", "但是", "然后", "还是", "已经", "没有", "不是", "就是", "请问",
-            "谢谢", "的话", "一些", "有点", "是不", "不要", "需要", "帮我"));
+            "谢谢", "的话", "一些", "有点", "是不", "不要", "需要", "帮我",
+            "です", "ます", "して", "くだ", "ださ", "さい", "ない", "とは", "この", "その", "する", "から",
+            "세요", "하세", "해줘", "주세", "니다", "습니", "으로", "에서", "하고", "대한", "이번"));
 
     /** 别名组：同一行的词互为别名，查到一个就把整组都当命中词。 */
     private static final String[][] ALIAS_GROUPS = {
-            {"打包", "构建", "编译", "build", "apk"},
+            {"打包", "构建", "编译", "build", "apk", "ビルド", "빌드"},
+            {"工具链", "工具", "toolchain", "ツール", "도구", "툴체인"},
             {"arm64", "arm64-v8a", "aarch64", "arm"},
             {"架构", "abi"},
             {"双架构", "x86", "x86_64", "arm64"},
@@ -200,12 +211,12 @@ final class MemoryRanking {
             {"会话", "对话", "聊天"},
             {"删除", "清理", "移除", "回收站"},
             {"登录", "账号", "账户"},
-            {"测试", "test", "单测", "单元测试"},
+            {"测试", "test", "单测", "单元测试", "テスト", "테스트"},
             {"截图", "截屏", "screenshot"},
             {"地址", "url", "链接"},
-            {"端口", "port"},
+            {"端口", "port", "ポート", "포트"},
             {"密码", "口令"},
-            {"配置", "设置", "settings", "config"},
+            {"配置", "设置", "settings", "config", "設定", "설정"},
     };
 
     private static final Map<String, Set<String>> ALIAS_MAP = new LinkedHashMap<>();
@@ -259,12 +270,18 @@ final class MemoryRanking {
                     i += Character.charCount(s.codePointAt(i));
                 }
                 String run = s.substring(start, i);
+                // Particles often attach to the word. Preserve a known alias before splitting into bigrams.
+                if (run.length() > 3) {
+                    for (String alias : ALIAS_MAP.keySet()) {
+                        if (alias.length() > 2 && run.contains(alias)) out.add(alias);
+                    }
+                }
                 if (run.length() >= 2) {
                     for (int j = 0; j + 1 < run.length(); j++) {
                         String bg = run.substring(j, j + 2);
                         if (!badBigram(bg)) out.add(bg);
                     }
-                    if (run.length() <= 3) out.add(run);
+                    if (run.length() <= 3 && !CJK_STOP_WORDS.contains(run)) out.add(run);
                 }
             } else {
                 i += Character.charCount(cp);
@@ -275,7 +292,7 @@ final class MemoryRanking {
 
     private static final Set<String> CONTINUE_WORDS = new HashSet<>(Arrays.asList(
             "继续", "继续吧", "接着", "接下来", "下一步", "然后呢", "继续做", "继续吧。", "然后", "go on", "continue",
-            "next", "接着做", "往下"));
+            "next", "接着做", "往下", "続けて", "続けてください", "続きをお願い", "계속", "계속해줘", "계속해주세요"));
 
     static boolean isContinuation(String input) {
         if (input == null) return false;
@@ -304,20 +321,17 @@ final class MemoryRanking {
         String summary = lower(selected);
         String tags = lower(it.tags);
         String key = lower(it.factKey);
-        // 导入的长文只按实际发送的片段计分，正文其他段落不增加分数。
-        String body = LegacyMemoryText.applies(it) ? "" : lower(it.body);
-        if (body.length() > 2000) body = body.substring(0, 2000);
+        // 仅检索可分享的摘要或选中的片段。未授权的备注连匹配信号也不暴露。
 
-        int hitSum = 0, hitTag = 0, hitKey = 0, hitBody = 0;
+        int hitSum = 0, hitTag = 0, hitKey = 0;
         List<String> sumHits = new ArrayList<>();
         List<String> tagHits = new ArrayList<>();
         List<String> keyHits = new ArrayList<>();
-        List<String> bodyHits = new ArrayList<>();
         double score = 0;
 
         for (String term : qterms) {
             Set<String> vs = variants(term);
-            boolean s1 = false, t1 = false, k1 = false, b1 = false;
+            boolean s1 = false, t1 = false, k1 = false;
             String matched = term;
             for (String v : vs) {
                 if (!s1 && summary.contains(v)) {
@@ -326,7 +340,6 @@ final class MemoryRanking {
                 }
                 if (!t1 && tags.contains(v)) t1 = true;
                 if (!k1 && !key.isEmpty() && key.contains(v)) k1 = true;
-                if (!b1 && body.contains(v)) b1 = true;
             }
             if (s1) {
                 hitSum++;
@@ -340,17 +353,17 @@ final class MemoryRanking {
                 hitKey++;
                 if (!keyHits.contains(term)) keyHits.add(term);
             }
-            if (b1) hitBody++;
         }
 
-        score += 3.0 * hitSum + 2.0 * hitTag + 2.0 * hitKey + Math.min(2, hitBody) * 1.0;
+        score += 3.0 * hitSum + 2.0 * hitTag + 2.0 * hitKey;
 
         List<String> reasons = new ArrayList<>();
-        if (LegacyMemoryText.applies(it)) reasons.add("旧文件正文");
+        if (LegacyMemoryText.applies(it) && !selected.equals(it.summary)) {
+            reasons.add("legacy".equals(it.source) ? "旧文件正文" : "相关正文");
+        }
         if (!sumHits.isEmpty()) reasons.add("关键词：" + join(sumHits, "、"));
         if (!tagHits.isEmpty()) reasons.add("标签命中");
         if (!keyHits.isEmpty()) reasons.add("事实键：" + join(keyHits, "、"));
-        if (hitBody > 0 && hitSum == 0) reasons.add("正文命中");
 
         // 包名 / 版本（经验记忆）
         if (it.appPackage != null && !it.appPackage.isEmpty()
@@ -506,7 +519,7 @@ final class MemoryRanking {
         Result result = new Result();
         if (all == null || all.isEmpty() || req == null) return result;
         String input = req.input == null ? "" : req.input.trim();
-        if (input.isEmpty() || input.startsWith("/")) return result;
+        if (input.isEmpty() || input.startsWith("/") || MemoryGuard.excludeTurn(input)) return result;
 
         Set<String> qterms = queryTerms(input, req.lastQuery);
         String inputLower = input.toLowerCase(Locale.ROOT);
@@ -531,7 +544,7 @@ final class MemoryRanking {
                 if (!"exp".equals(it.type)) continue;
                 p = new Pick();
                 p.item = it;
-                p.reasons = Collections.singletonList("手动选择");
+                p.reasons = new ArrayList<>(Collections.singletonList("手动选择"));
             } else {
                 p = score(it, qterms, inputLower, req, selected);
             }
@@ -539,18 +552,25 @@ final class MemoryRanking {
             p.summary = selected;
             p.line = buildLine(it, selected);
             String fragment = LegacyMemoryText.fingerprint(it, p.line);
-            if (req.injected != null) {
-                Integer rev = req.injected.get(injectionKey(it.id, fragment));
-                if (rev != null && rev == it.revision) continue;
-            }
+            Integer rev = req.injected == null ? null : req.injected.get(injectionKey(it.id, fragment));
             p.tokens = estimateTokens(p.line) + 1;
+            if (rev != null && rev == it.revision) {
+                if (!req.repeat.contains(it.id) && !it.id.equals(req.experienceId)) {
+                    result.previous.add(p);
+                    continue;
+                }
+                p.repeated = true;
+                p.reasons.add("本轮再次引用");
+            }
             scored.add(p);
         }
+        Collections.sort(result.previous, (a, b) -> Double.compare(b.score, a.score));
         if (scored.isEmpty()) return result;
 
         Collections.sort(scored, new Comparator<Pick>() {
             @Override
             public int compare(Pick a, Pick b) {
+                if (a.repeated != b.repeated) return a.repeated ? -1 : 1;
                 int c = Double.compare(b.score, a.score);
                 if (c != 0) return c;
                 c = Long.compare(b.item.updatedAt, a.item.updatedAt);

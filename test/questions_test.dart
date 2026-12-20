@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wbmobile/wb/language.dart';
 import 'package:wbmobile/wb/question_dialog.dart';
 import 'package:wbmobile/wb/questions.dart';
 
@@ -36,6 +37,26 @@ Future<void> present(
 }
 
 void main() {
+  for (final code in AppLanguages.names.keys) {
+    testWidgets('localization $code custom answer preserves user language', (tester) async {
+      languages.apply(code, const []);
+      addTearDown(() => languages.apply(AppLanguages.system, const [Locale('zh')]));
+      await tester.binding.setSurfaceSize(const Size(320, 660));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      Map? result;
+      await present(tester, [
+        {'id': 'format', 'question': '选择格式', 'options': ['文档', '图片']},
+      ], (answers) async { result = answers; });
+      expect(find.text(tr.customAnswer), findsOneWidget);
+      expect(find.text('选择格式'), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('answer-0')), '日本語・한국어 · 简体中文');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, tr.submit));
+      await tester.pumpAndSettle();
+      expect(result, {'format': '日本語・한국어 · 简体中文'});
+    });
+  }
+
   test('单选和文本互斥，选项显示名与回传值分离', () {
     final q = AskQuestion.parse([
       {

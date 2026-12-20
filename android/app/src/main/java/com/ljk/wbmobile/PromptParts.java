@@ -29,8 +29,16 @@ final class PromptParts {
 
     /** 拼 prompt 数组：用户正文 → 本轮记忆（可选）→ 附件（可选）。 */
     static JSONArray build(String text, String extraPartsJson, String memoryBlock) throws Exception {
+        return build(text, extraPartsJson, memoryBlock, null);
+    }
+
+    static JSONArray build(String text, String extraPartsJson, String memoryBlock, String reminder) throws Exception {
         JSONArray parts = new JSONArray();
         parts.put(new JSONObject().put("type", "text").put("text", wrapUserQuery(text)));
+        if (!isCommand(text) && reminder != null && !reminder.isEmpty()) {
+            parts.put(new JSONObject().put("type", "text")
+                    .put("text", "<system-reminder data-role=\"wb-memory-mode\">" + reminder + "</system-reminder>"));
+        }
         if (!isCommand(text) && memoryBlock != null && !memoryBlock.isEmpty()) {
             parts.put(new JSONObject().put("type", "text").put("text", memoryBlock));
         }

@@ -53,6 +53,18 @@ final class MemoryLearn {
 
     // ------------------------------------------------------------------ 词表
 
+    // Only explicit, directed requests produce a candidate. A recall question is not a request to save.
+    private static final Pattern REMEMBER_PREFIX = Pattern.compile(
+            "^(?:(?:please\\s+)?(?:remember|memorize)(?:\\s+that)?(?=[\\s,:：])"
+            + "|(?:これを)?(?:覚えておいて|覚えて|記憶して)(?:ください|ね)?(?=[\\s、,:：。])"
+            + "|기억해(?:\\s*(?:줘요?|주세요|두세요))?(?=[\\s,:：]))[\\s、,:：。]+",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern REMEMBER_SUFFIX = Pattern.compile(
+            "[\\s、,:：]*(?:(?:と|って)?(?:覚えておいて|覚えて|記憶して)(?:ください|ね)?"
+            + "|기억해\\s*(?:줘요?|주세요|두세요|둬))$");
+    private static final Pattern PERSISTENT_PREFERENCE = Pattern.compile(
+            "^(?:from now on[, ]|always (?:use|write|reply|respond) |今後は|これからは|앞으로는\\s|앞으로 항상\\s)",
+            Pattern.CASE_INSENSITIVE);
     private static final String[] REMEMBER_CUES = {
             "记住", "记下来", "记一下", "记着", "别忘了", "要记得", "牢记"};
     private static final String[] FUTURE_CUES = {
@@ -130,11 +142,17 @@ final class MemoryLearn {
     // ------------------------------------------------------------------ 规则 A：明确要求记住
 
     private static Candidate explicitRemember(String text, Input in) {
-        boolean rememberCue = containsAny(text, REMEMBER_CUES);
-        boolean futureCue = containsAny(text, FUTURE_CUES) && !containsAny(text, FUTURE_BLACKLIST);
+        boolean question = in.text.trim().endsWith("?") || in.text.trim().endsWith("？");
+        String directed = question ? text : REMEMBER_PREFIX.matcher(text).replaceFirst("");
+        if (!question && directed.equals(text)) directed = REMEMBER_SUFFIX.matcher(text).replaceFirst("");
+        boolean explicit = !directed.equals(text);
+        boolean rememberCue = explicit || containsAny(text, REMEMBER_CUES);
+        boolean futureCue = (containsAny(text, FUTURE_CUES) && !containsAny(text, FUTURE_BLACKLIST))
+                || (!question && PERSISTENT_PREFERENCE.matcher(text).find());
         if (!rememberCue && !futureCue) return null;
 
-        String summary = rememberCue ? stripRememberCue(text) : text;
+        String summary = explicit ? directed.trim() : rememberCue ? stripRememberCue(text) : text;
+        if (explicit && summary.isEmpty()) return null;
         if (summary.isEmpty() || summary.length() > 160) summary = text;
         summary = MemoryRanking.oneLine(summary, 120);
         String substance = summary.replaceAll("[\\p{Punct}\\s，。！？、；：]", "");
@@ -142,7 +160,8 @@ final class MemoryLearn {
 
         Candidate c = new Candidate();
         boolean projectBound = in.projectId != null && !in.projectId.isEmpty();
-        boolean decisionLike = containsAny(text, DECISION_WORDS);
+        boolean decisionLike = containsAny(text, DECISION_WORDS) || text.toLowerCase(Locale.ROOT).contains("project ")
+                || text.contains("プロジェクト") || text.contains("프로젝트");
         c.type = (projectBound && (decisionLike || text.contains("项目"))) ? "project" : "pref";
         c.scope = scopeFor(in);
         c.summary = summary;

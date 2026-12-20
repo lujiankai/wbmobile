@@ -56,14 +56,14 @@ public class LoginActivity extends Activity {
         head.setPadding(dp(14), dp(10), dp(8), dp(10));
 
         tip = new TextView(this);
-        tip.setText("登录完成后回到这里，会自动继续连接");
+        tip.setText(ui(R.string.login_prompt));
         tip.setTextColor(Color.parseColor("#8b949e"));
         tip.setTextSize(12);
         head.addView(tip, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView close = new TextView(this);
-        close.setText("关闭");
+        close.setText(ui(R.string.login_close));
         close.setTextColor(Color.parseColor("#58a6ff"));
         close.setTextSize(13);
         close.setPadding(dp(10), dp(6), dp(10), dp(6));
@@ -113,7 +113,7 @@ public class LoginActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 if (!req.isForMainFrame() || Endpoints.loginAllowed(req.getUrl().toString())) return false;
-                tip.setText("已阻止不受信任的登录地址");
+                tip.setText(ui(R.string.login_blocked));
                 return true;
             }
 
@@ -135,14 +135,14 @@ public class LoginActivity extends Activity {
                         && !u.contains("/oauth");
                 if (leftLogin && !reachedDonePage) {
                     reachedDonePage = true;
-                    tip.setText("看起来已登录，可以点右上角「关闭」返回");
+                    tip.setText(ui(R.string.login_ok));
                     tip.setTextColor(Color.parseColor("#3fb950"));
                 }
             }
         });
 
         if (!Endpoints.loginAllowed(url)) {
-            tip.setText("登录链接无效或域名不受信任，请返回重试");
+            tip.setText(ui(R.string.login_bad));
             tip.setTextColor(Color.parseColor("#f85149"));
         } else {
             web.loadUrl(url);
@@ -170,5 +170,9 @@ public class LoginActivity extends Activity {
 
     private int dp(int v) {
         return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private String ui(int id, Object... args) {
+        return UiLanguage.resources(this).getString(id, args);
     }
 }

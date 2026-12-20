@@ -1,5 +1,8 @@
 package com.ljk.wbmobile;
 
+import android.content.Context;
+import android.content.res.Resources;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -30,7 +33,10 @@ final class OAuthCallbackServer implements Runnable {
     private ServerSocket socket;
     private volatile boolean running;
 
-    private OAuthCallbackServer() {
+    private final Context app;
+
+    private OAuthCallbackServer(Context app) {
+        this.app = app.getApplicationContext();
     }
 
     /** 实际在用的回调端口；0 表示没起来（调用方回落到网关端口） */
@@ -43,9 +49,9 @@ final class OAuthCallbackServer implements Runnable {
      *
      * @return 实际在用的端口，0 表示没起来
      */
-    static synchronized int start() {
+    static synchronized int start(Context app) {
         if (activePort > 0) return activePort;
-        OAuthCallbackServer s = new OAuthCallbackServer();
+        OAuthCallbackServer s = new OAuthCallbackServer(app);
         try {
             s.socket = new ServerSocket();
             s.socket.setReuseAddress(true);
@@ -99,42 +105,50 @@ final class OAuthCallbackServer implements Runnable {
             try {
                 GatewayRequest r = GatewayRequest.readHead(in);
                 if (!matches(r, PORT)) throw new GatewayRequest.Invalid(400);
-                callback(r, out);
+                callback(app, r, out);
             } catch (GatewayRequest.Invalid invalid) {
-                respond(out, invalid.status, page(false, "无效的授权请求"));
+                Resources words = UiLanguage.resources(app);
+                respond(out, invalid.status, page(words, false, words.getString(R.string.auth_invalid)));
             }
         } catch (IOException ignored) {
         }
     }
 
-    static void callback(GatewayRequest r, OutputStream out) throws IOException {
+    static void callback(Context app, GatewayRequest r, OutputStream out) throws IOException {
+        Resources words = UiLanguage.resources(app);
         Map<String, String> q = OAuthState.query(r.query);
         String state = q.get("state");
         if (q.containsKey("error")) {
             boolean valid = Connector.consumeState(state);
-            respond(out, 400, page(false, valid ? "授权已取消" : "授权请求无效或已过期"));
+            respond(out, 400, page(words, false, words.getString(valid ? R.string.auth_cancelled : R.string.auth_expired)));
             return;
         }
         String result = Connector.oauthExchange(q.get("code"), state);
         boolean ok = false;
-        String msg = "请重新发起授权";
+        String msg = words.getString(R.string.auth_retry);
         try {
             org.json.JSONObject j = new org.json.JSONObject(result);
             ok = j.optBoolean("ok", false);
-            if (ok) msg = "请切回 WorkBuddy，点「刷新状态」。";
-            else msg = j.optString("error", msg);
+            if (ok) msg = words.getString(R.string.auth_return);
+            else {
+                msg = switch (j.optString("error", "")) {
+                    case "state 校验失败，请重新点一次授权" -> words.getString(R.string.auth_state_error);
+                    case "没有拿到授权码（code 为空）" -> words.getString(R.string.auth_code_missing);
+                    default -> j.optString("error", msg);
+                };
+            }
         } catch (Exception ignored) {}
-        respond(out, ok ? 200 : 400, page(ok, android.text.TextUtils.htmlEncode(clipText(msg))));
+        respond(out, ok ? 200 : 400, page(words, ok, android.text.TextUtils.htmlEncode(clipText(msg))));
     }
 
-    private static String page(boolean ok, String msg) {
+    private static String page(Resources words, boolean ok, String msg) {
         return "<!doctype html><meta charset=utf-8>"
                 + "<meta name=viewport content='width=device-width,initial-scale=1'>"
                 + "<body style=\"margin:0;background:#101418;color:#e8edf3;font:16px/1.7 -apple-system,sans-serif;"
                 + "display:flex;align-items:center;justify-content:center;height:100vh\">"
                 + "<div style='text-align:center;padding:28px;max-width:320px'>"
                 + "<div style='font-size:44px'>" + (ok ? "\u2705" : "\u274c") + "</div>"
-                + "<h2 style='margin:12px 0 8px;font-size:18px'>" + (ok ? "授权成功" : "授权失败") + "</h2>"
+                + "<h2 style='margin:12px 0 8px;font-size:18px'>" + words.getString(ok ? R.string.auth_done : R.string.auth_failed) + "</h2>"
                 + "<p style='color:#8b97a6;font-size:13px;margin:0'>" + msg + "</p></div></body>";
     }
 
@@ -152,7 +166,7 @@ final class OAuthCallbackServer implements Runnable {
     }
 
     private static String clipText(String s) {
-        if (s == null) return "未知错误";
+        if (s == null) return "";
         String t = s.replace('\n', ' ');
         return t.length() > 200 ? t.substring(0, 200) + "…" : t;
     }

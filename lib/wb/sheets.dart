@@ -1,10 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-
-import '../main.dart' show kvSet, fmtCredits, wbRepaint, cleanSessionName;
 import 'package:flutter/services.dart';
 
+import '../main.dart' show kvSet, fmtCredits, wbRepaint, cleanSessionName;
+import 'language.dart';
+import 'native_messages.dart';
 import 'rest.dart';
 import 'theme.dart';
 
@@ -173,14 +174,14 @@ class _SessionsPanelState extends State<SessionsPanel> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Wb.surface,
-        title: Text('删除会话', style: TextStyle(color: Wb.text, fontSize: 14)),
-        content: Text('「$name」将从引擎里删掉，不能恢复。',
+        title: Text(tr.deleteChat, style: TextStyle(color: Wb.text, fontSize: 14)),
+        content: Text(tr.deleteChatWarning(name.toString()),
             style: TextStyle(color: Wb.dim, fontSize: 12.5, height: 1.5)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr.cancel)),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('删除', style: TextStyle(color: Wb.err)),
+            child: Text(tr.delete, style: TextStyle(color: Wb.err)),
           ),
         ],
       ),
@@ -193,11 +194,11 @@ class _SessionsPanelState extends State<SessionsPanel> {
       await onDeleted?.call(id);
       if (mounted) await _load();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('已删除 $name')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr.deletedName(name.toString()))));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('删除失败：$e')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr.deleteFailedDetails(e.toString()))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -214,7 +215,7 @@ class _SessionsPanelState extends State<SessionsPanel> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('切换失败：$e')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr.switchFailed(e.toString()))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -224,10 +225,10 @@ class _SessionsPanelState extends State<SessionsPanel> {
   @override
   Widget build(BuildContext context) {
     if (_err != null) {
-      return Text('读不到会话：$_err', style: TextStyle(color: Wb.err, fontSize: 12));
+      return Text(tr.chatReadError(_err.toString()), style: TextStyle(color: Wb.err, fontSize: 12));
     }
-    if (_items == null) return Text('读取中…', style: TextStyle(color: Wb.dim, fontSize: 12));
-    if (_items!.isEmpty) return Text('还没有会话', style: TextStyle(color: Wb.dim, fontSize: 12));
+    if (_items == null) return Text(tr.loading, style: TextStyle(color: Wb.dim, fontSize: 12));
+    if (_items!.isEmpty) return Text(tr.chatsEmpty, style: TextStyle(color: Wb.dim, fontSize: 12));
     return Column(
       children: [
         if (_busy) const LinearProgressIndicator(),
@@ -238,7 +239,7 @@ class _SessionsPanelState extends State<SessionsPanel> {
             contentPadding: EdgeInsets.zero,
             title: Text(
               // 会话名是引擎从首条用户消息取的，可能带着技能索引注入块 → 显示前剥掉
-              cleanSessionName((s['name'] ?? s['id'] ?? '未命名').toString()),
+              cleanSessionName((s['name'] ?? s['id'] ?? tr.untitled).toString()),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -250,7 +251,7 @@ class _SessionsPanelState extends State<SessionsPanel> {
                 style: TextStyle(color: Wb.dim, fontSize: 10, fontFamily: 'monospace')),
             trailing: IconButton(
               icon: Icon(Icons.delete_outline, size: 17, color: Wb.dim),
-              tooltip: '删除',
+              tooltip: tr.delete,
               onPressed: _busy ? null : () => _delete(s),
             ),
             onTap: _busy ? null : () => _pick((s['id'] ?? '').toString()),
@@ -322,7 +323,7 @@ class _SkillsPanelState extends State<SkillsPanel> {
       await widget.rest.toggleSkill(path, !on);
       setState(() => it['on'] = !on);
     } catch (e) {
-      _toast('切换失败：$e');
+      _toast(tr.switchFailed(e.toString()));
     }
   }
 
@@ -336,14 +337,14 @@ class _SkillsPanelState extends State<SkillsPanel> {
       await rest.pluginEnable(id, true);
       await rest.pluginRestart();
       final ok = await rest.waitEngineBack();
-      if (!ok) throw Exception('引擎没回来，稍后重启 App');
+      if (!ok) throw Exception(tr.restartAppLater);
       onChanged?.call();
       if (!mounted) return;
       await _loadMarket();
       if (mounted) await _loadLocal();
-      _toast('已安装 ${it['name']}');
+      _toast(tr.installedName((it['name']).toString()));
     } catch (e) {
-      _toast('安装失败：$e');
+      _toast(tr.installFailed(e.toString()));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -359,9 +360,9 @@ class _SkillsPanelState extends State<SkillsPanel> {
       if (!mounted) return;
       await _loadMarket();
       if (mounted) await _loadLocal();
-      _toast('已卸载 ${it['name']}');
+      _toast(tr.uninstalledName((it['name']).toString()));
     } catch (e) {
-      _toast('卸载失败：$e');
+      _toast(tr.uninstallFailed(e.toString()));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -377,19 +378,20 @@ class _SkillsPanelState extends State<SkillsPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            _tab('本机技能', !_market, () {
+            _tab(tr.localSkills, !_market, () {
               if (_market) setState(() => _market = false);
             }),
-            const SizedBox(width: 8),
-            _tab('市场', _market, () {
+            _tab(tr.market, _market, () {
               if (!_market) {
                 setState(() => _market = true);
                 _loadMarket();
               }
             }),
-            const Spacer(),
             if (_busy)
               const SizedBox(
                   width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.8)),
@@ -397,7 +399,7 @@ class _SkillsPanelState extends State<SkillsPanel> {
         ),
         const SizedBox(height: 10),
         if (_err != null)
-          Text('读不到：$_err', style: TextStyle(color: Wb.err, fontSize: 12))
+          Text(tr.loadError(_err.toString()), style: TextStyle(color: Wb.err, fontSize: 12))
         else if (!_market)
           _localList()
         else
@@ -424,8 +426,8 @@ class _SkillsPanelState extends State<SkillsPanel> {
 
   Widget _localList() {
     final items = _local;
-    if (items == null) return Text('读取中…', style: TextStyle(color: Wb.dim, fontSize: 12));
-    if (items.isEmpty) return Text('没有已安装的技能', style: TextStyle(color: Wb.dim, fontSize: 12));
+    if (items == null) return Text(tr.loading, style: TextStyle(color: Wb.dim, fontSize: 12));
+    if (items.isEmpty) return Text(tr.noSkills, style: TextStyle(color: Wb.dim, fontSize: 12));
     return Column(
       children: [
         for (final it in items)
@@ -435,7 +437,7 @@ class _SkillsPanelState extends State<SkillsPanel> {
             value: it['on'] == true,
             activeThumbColor: Wb.accent,
             onChanged: (_) => _toggle(it),
-            title: Text((it['name'] ?? '未命名').toString(),
+            title: Text((it['name'] ?? tr.untitled).toString(),
                 style: TextStyle(color: Wb.text, fontSize: 13)),
             subtitle: Text((it['desc'] ?? '').toString(),
                 maxLines: 2,
@@ -446,6 +448,14 @@ class _SkillsPanelState extends State<SkillsPanel> {
     );
   }
 
+  String _marketDescription(Map item) {
+    for (final key in ['description_${languages.locale.languageCode}', 'description', 'description_zh']) {
+      final text = item[key]?.toString().trim();
+      if (text != null && text.isNotEmpty) return text;
+    }
+    return '';
+  }
+
   Widget _marketList() {
     final items = _remote;
     final kw = _kw.trim().toLowerCase();
@@ -453,6 +463,7 @@ class _SkillsPanelState extends State<SkillsPanel> {
             ?.where((x) =>
                 kw.isEmpty ||
                 '${x['name']}'.toLowerCase().contains(kw) ||
+                _marketDescription(x).toLowerCase().contains(kw) ||
                 '${x['description'] ?? ''}'.toLowerCase().contains(kw) ||
                 '${x['description_zh'] ?? ''}'.toLowerCase().contains(kw))
             .toList() ??
@@ -461,11 +472,12 @@ class _SkillsPanelState extends State<SkillsPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
+        Wrap(
+          runSpacing: 4,
           children: [
-            for (final m in const [
-              ['codebuddy-plugins-official', '官方'],
-              ['cb_teams_marketplace', '团队'],
+            for (final m in [
+              ['codebuddy-plugins-official', tr.official],
+              ['cb_teams_marketplace', tr.team],
             ])
               Padding(
                 padding: const EdgeInsets.only(right: 8),
@@ -482,7 +494,7 @@ class _SkillsPanelState extends State<SkillsPanel> {
           onChanged: (v) => setState(() => _kw = v),
           style: TextStyle(color: Wb.text, fontSize: 13),
           decoration: InputDecoration(
-            hintText: '搜名字或描述（${items?.length ?? 0} 个）',
+            hintText: tr.searchSkills((items?.length ?? 0).toString()),
             hintStyle: TextStyle(color: Wb.dim, fontSize: 12),
             isDense: true,
             filled: true,
@@ -499,9 +511,9 @@ class _SkillsPanelState extends State<SkillsPanel> {
         ),
         const SizedBox(height: 10),
         if (items == null)
-          Text('读取中…', style: TextStyle(color: Wb.dim, fontSize: 12))
+          Text(tr.loading, style: TextStyle(color: Wb.dim, fontSize: 12))
         else if (list.isEmpty)
-          Text('没搜到', style: TextStyle(color: Wb.dim, fontSize: 12))
+          Text(tr.noResults, style: TextStyle(color: Wb.dim, fontSize: 12))
         else
           for (final it in list) _marketRow(it),
       ],
@@ -528,28 +540,29 @@ class _SkillsPanelState extends State<SkillsPanel> {
                 child: Text('${it['name'] ?? ''}',
                     style: TextStyle(color: Wb.text, fontSize: 12.5)),
               ),
-              if (enabled) wbTag('已启用', color: Wb.ok),
-              if (!enabled && installed) wbTag('已装未启用', color: Wb.warn),
+              if (enabled) wbTag(tr.enabled, color: Wb.ok),
+              if (!enabled && installed) wbTag(tr.installedDisabled, color: Wb.warn),
             ],
           ),
-          if ('${it['description_zh'] ?? it['description'] ?? ''}'.isNotEmpty)
+          if (_marketDescription(it).isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text('${it['description_zh'] ?? it['description']}',
+              child: Text(_marketDescription(it),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: Wb.dim, fontSize: 11, height: 1.45)),
             ),
           const SizedBox(height: 6),
-          Row(
+          Wrap(
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (it['version'] != null) wbTag('v${it['version']}'),
               wbTag('${it['marketplaceName'] ?? _marketplace}'),
-              const Spacer(),
               if (!installed)
-                wbBtn('安装', _busy ? null : () => _install(it), primary: true)
+                wbBtn(tr.install, _busy ? null : () => _install(it), primary: true)
               else
-                wbBtn(enabled ? '卸载' : '启用', _busy
+                wbBtn(enabled ? tr.uninstall : tr.enable, _busy
                     ? null
                     : () => enabled ? _uninstall(it) : _install(it),
                     danger: enabled),
@@ -606,7 +619,7 @@ class _MemoryPanelState extends State<MemoryPanel> {
   }
 
   Future<void> _create() async {
-    final name = TextEditingController(text: '新记忆.md');
+    final name = TextEditingController(text: tr.newMemoryFileName);
     final project = _projectScope();
     var useProject = project != null;
     final ok = await showDialog<bool>(
@@ -614,11 +627,11 @@ class _MemoryPanelState extends State<MemoryPanel> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           backgroundColor: Wb.surface,
-          title: Text('新建记忆', style: TextStyle(color: Wb.text, fontSize: 14)),
+          title: Text(tr.newMemory, style: TextStyle(color: Wb.text, fontSize: 14)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              wbInput(name, '文件名，必须以 .md 结尾'),
+              wbInput(name, tr.markdownNameHint),
               if (project != null)
                 CheckboxListTile(
                   dense: true,
@@ -626,16 +639,16 @@ class _MemoryPanelState extends State<MemoryPanel> {
                   value: useProject,
                   activeColor: Wb.accent,
                   onChanged: (v) => setLocal(() => useProject = v == true),
-                  title: Text('放进当前项目（$project）',
+                  title: Text(tr.saveInProject(project.toString()),
                       style: TextStyle(color: Wb.text, fontSize: 12)),
-                  subtitle: Text('不勾就是全局记忆',
+                  subtitle: Text(tr.globalMemoryHint,
                       style: TextStyle(color: Wb.dim, fontSize: 10.5)),
                 ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('创建')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr.cancel)),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr.createAction)),
           ],
         ),
       ),
@@ -644,16 +657,16 @@ class _MemoryPanelState extends State<MemoryPanel> {
     var n = name.text.trim();
     if (!n.endsWith('.md')) n = '$n.md';
     if (n.contains('/') || n.contains('..')) {
-      _toast('文件名不能带 / 或 ..');
+      _toast(tr.invalidFileName);
       return;
     }
     final f = useProject && project != null ? '$project/$n' : 'global/$n';
     try {
       await widget.rest.saveMemory(f, '# $n\n\n');
       await _load();
-      _toast('已创建 $f');
+      _toast(tr.fileCreated(f.toString()));
     } catch (e) {
-      _toast('创建失败：$e');
+      _toast(tr.creationFailed(e.toString()));
     }
   }
 
@@ -662,14 +675,14 @@ class _MemoryPanelState extends State<MemoryPanel> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Wb.surface,
-        title: Text('删除记忆', style: TextStyle(color: Wb.text, fontSize: 14)),
-        content: Text('删除 $name？不能恢复。',
+        title: Text(tr.deleteMemory, style: TextStyle(color: Wb.text, fontSize: 14)),
+        content: Text(tr.deleteFileConfirm(name.toString()),
             style: TextStyle(color: Wb.dim, fontSize: 12.5)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr.cancel)),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('删除', style: TextStyle(color: Wb.err)),
+            child: Text(tr.delete, style: TextStyle(color: Wb.err)),
           ),
         ],
       ),
@@ -678,9 +691,9 @@ class _MemoryPanelState extends State<MemoryPanel> {
     try {
       await widget.rest.deleteMemory(f);
       await _load();
-      _toast('已删除');
+      _toast(tr.deleted);
     } catch (e) {
-      _toast('删除失败：$e');
+      _toast(tr.deleteFailedDetails(e.toString()));
     }
   }
 
@@ -712,20 +725,20 @@ class _MemoryPanelState extends State<MemoryPanel> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
           TextButton(
             onPressed: () async {
               try {
                 await widget.rest.saveMemory(f, ctl.text);
                 if (ctx.mounted) Navigator.pop(ctx);
-                _toast('已保存');
+                _toast(tr.saved);
                 await _load();
               } catch (e) {
                 if (ctx.mounted) Navigator.pop(ctx);
-                _toast('保存失败：$e');
+                _toast(tr.saveFailedDetails(e.toString()));
               }
             },
-            child: const Text('保存'),
+            child: Text(tr.save),
           ),
         ],
       ),
@@ -737,14 +750,14 @@ class _MemoryPanelState extends State<MemoryPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(children: [wbBtn('新建记忆', _create, primary: true)]),
+        Row(children: [wbBtn(tr.newMemory, _create, primary: true)]),
         const SizedBox(height: 6),
         if (_err != null)
-          Text('读不到记忆：$_err', style: TextStyle(color: Wb.err, fontSize: 12))
+          Text(tr.memoryReadError(_err.toString()), style: TextStyle(color: Wb.err, fontSize: 12))
         else if (_items == null)
-          Text('读取中…', style: TextStyle(color: Wb.dim, fontSize: 12))
+          Text(tr.loading, style: TextStyle(color: Wb.dim, fontSize: 12))
         else if (_items!.isEmpty)
-          Text('还没有记忆文件', style: TextStyle(color: Wb.dim, fontSize: 12))
+          Text(tr.memoryFilesEmpty, style: TextStyle(color: Wb.dim, fontSize: 12))
         else
           for (final m in _items!)
             ListTile(
@@ -755,7 +768,7 @@ class _MemoryPanelState extends State<MemoryPanel> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                       color: Wb.text, fontSize: 12.5, fontFamily: 'monospace')),
-              subtitle: Text('${(m['bytes'] ?? 0)} 字节 · ${m['scope'] ?? ''}',
+              subtitle: Text(tr.fileByteCount(((m['bytes'] ?? 0)).toString(), (m['scope'] ?? '').toString()),
                   style: TextStyle(color: Wb.dim, fontSize: 10.5)),
               trailing: IconButton(
                 icon: Icon(Icons.delete_outline, size: 17, color: Wb.dim),
@@ -843,7 +856,7 @@ class _AdbPanelState extends State<AdbPanel> {
     try {
       await fn();
     } catch (e) {
-      if (mounted) setState(() => _out = '失败：$e');
+      if (mounted) setState(() => _out = tr.failureReason(e.toString()));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -854,13 +867,9 @@ class _AdbPanelState extends State<AdbPanel> {
     try {
       await _native.invokeMethod('openDevOptions');
       if (!mounted) return;
-      setState(() => _out = '已发起跳转。若没反应，是系统或权限管理（如 Thanox）拦了跳转，'
-          '请手动进 设置 → 系统 → 开发者选项。\n'
-          '1) 打开「无线调试」；\n'
-          '2) 点「使用配对码配对设备」，弹窗里是 6 位码；\n'
-          '3) 别关弹窗，回到这里点「重新发现」→「配对并连接」。');
+      setState(() => _out = tr.wirelessSetupSteps);
     } catch (e) {
-      if (mounted) setState(() => _out = '打不开开发者选项：$e（手动去 设置 → 系统 → 开发者选项）');
+      if (mounted) setState(() => _out = tr.developerSettingsError(e.toString()));
     }
   }
 
@@ -870,9 +879,7 @@ class _AdbPanelState extends State<AdbPanel> {
       final r = await widget.rest.adbPairNotify();
       if (!mounted) return;
       setState(() {
-        _out = "${r['hint'] ?? '已挂到通知栏'}"
-            '\n\n提示：先把「开发者选项 → 无线调试 → 使用配对码配对设备」的弹窗打开，'
-            '配对端口才会广播出来，否则配对会报「还没发现配对端口」。';
+        _out = tr.pairingPortHint((r['hint'] ?? tr.pairNotificationReady).toString());
       });
     });
   }
@@ -889,17 +896,11 @@ class _AdbPanelState extends State<AdbPanel> {
         _applyPorts(s);
         if (pp <= 0 && cp <= 0) {
           final de = (s['discoveryError'] ?? '').toString();
-          _out = '${de.isNotEmpty ? '发现失败：$de\n\n' : ''}'
-              '没发现到 adb 服务。按顺序确认：\n'
-              '1) 开发者选项 → 无线调试 已打开且连同一个 Wi-Fi；\n'
-              '2) 点「使用配对码配对设备」，弹窗先别关；\n'
-              '3) 回来再点一次「重新发现」；\n'
-              '4) 仍然发现不到就手填：弹窗里有「IP 地址和端口」（配对端口），'
-              '无线调试主页面有另一个「IP 地址和端口」（连接端口）。';
+          _out = tr.noAdbService(de.isNotEmpty ? tr.discoveryError(de) : '');
         } else if (pp <= 0) {
-          _out = '已发现连接端口 $cp。已配对可点「仅连接」，首次配对请先在系统打开配对码弹窗。';
+          _out = tr.connectionPortFound(cp.toString());
         } else {
-          _out = '已发现配对端口 $pp。填入 6 位配对码后点「配对并连接」。';
+          _out = tr.pairPortFound(pp.toString());
         }
       });
     });
@@ -924,10 +925,10 @@ class _AdbPanelState extends State<AdbPanel> {
     if (!mounted) return;
     setState(() {
       if (result['connected'] == true) {
-        _out = pair ? '已配对并连接无线 ADB' : '已连接无线 ADB';
+        _out = pair ? tr.adbPairedConnected : tr.adbConnected;
         if (pair && _code.text.trim() == code) _code.clear();
       } else {
-        _out = (result['error'] ?? '无线 ADB 未连接，请核对端口').toString();
+        _out = (result['error'] ?? tr.adbCheckPort).toString();
       }
     });
     await _refresh();
@@ -939,31 +940,29 @@ class _AdbPanelState extends State<AdbPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        wbRow('状态', (s['state'] ?? '未读取').toString(),
+        wbRow(tr.status, (s['state'] ?? tr.notLoaded).toString(),
             tone: s['connected'] == true ? Wb.ok : Wb.dim),
-        wbRow('自动发现', s['discovering'] == true ? '运行中（端口会自动更新）' : '未启动',
+        wbRow(tr.autoDiscovery, s['discovering'] == true ? tr.portsAutoUpdate : tr.notStarted,
             tone: s['discovering'] == true ? Wb.ok : Wb.dim),
-        wbRow('连接', s['connected'] == true ? '已连接' : '未连接',
+        wbRow(tr.connect, s['connected'] == true ? tr.connected : tr.disconnected,
             tone: s['connected'] == true ? Wb.ok : Wb.dim),
-        wbRow('配对端口', '${s['pairingPort'] ?? '-'}'),
-        wbRow('连接端口', '${s['connectPort'] ?? '-'}'),
+        wbRow(tr.pairingPort, '${s['pairingPort'] ?? '-'}'),
+        wbRow(tr.connectionPort, '${s['connectPort'] ?? '-'}'),
         if ((s['error'] ?? '').toString().isNotEmpty)
-          wbRow('最近错误', '${s['error']}', tone: Wb.err),
+          wbRow(tr.lastError, '${s['error']}', tone: Wb.err),
         if ((s['discoveryError'] ?? '').toString().isNotEmpty)
-          wbRow('发现异常', '${s['discoveryError']}', tone: Wb.err),
+          wbRow(tr.discoveryProblem, '${s['discoveryError']}', tone: Wb.err),
         Padding(
           padding: const EdgeInsets.only(top: 8, bottom: 2),
           child: Text(
-            '端口会自动检测：连接端口开着无线调试就有；'
-            '配对端口要系统那边开着「使用配对码配对设备」弹窗才会广播。'
-            '找不到时可手填冒号后的数字。清空手填端口并移开光标后，会恢复自动更新。',
+            tr.portInfo,
             style: TextStyle(color: Wb.dim.withValues(alpha: 0.85), fontSize: 10, height: 1.5),
           ),
         ),
         const SizedBox(height: 4),
-        wbInput(_pp, '配对端口', number: true, focusNode: _ppFocus),
-        wbInput(_cp, '连接端口', number: true, focusNode: _cpFocus),
-        wbInput(_code, '六位配对码', number: true),
+        wbInput(_pp, tr.pairingPort, number: true, focusNode: _ppFocus),
+        wbInput(_cp, tr.connectionPort, number: true, focusNode: _cpFocus),
+        wbInput(_code, tr.pairingCode, number: true),
         // ★ 通知栏输入：省掉「看码 → 切回 App → 输入」来回跳
         Container(
           width: double.infinity,
@@ -977,42 +976,40 @@ class _AdbPanelState extends State<AdbPanel> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('不想来回切 App？',
+              Text(tr.avoidSwitching,
                   style: TextStyle(
                       color: Wb.text, fontSize: 11.5, fontWeight: FontWeight.w600)),
               const SizedBox(height: 3),
               Text(
-                '点下面的按钮，把输入框挂到通知栏。之后下拉通知栏，'
-                '直接在「无线调试 · 输入配对码」里敲 6 位码并发送 —— '
-                '配对、发现端口、连接全自动，不用回 App。',
+                tr.notificationPairHelp,
                 style: TextStyle(color: Wb.dim, fontSize: 10.5, height: 1.5),
               ),
               const SizedBox(height: 7),
-              wbBtn('在通知栏输入配对码', _busy ? null : _pairNotify),
+              wbBtn(tr.pairViaNotification, _busy ? null : _pairNotify),
             ],
           ),
         ),
         Wrap(children: [
-          wbBtn(_busy ? '处理中…' : '重新发现', _busy ? null : _discover),
-          wbBtn('配对并连接', _busy ? null : () => _run(() => _connect(pair: true)), primary: true),
-          wbBtn('仅连接', _busy ? null : () => _run(() => _connect(pair: false))),
-          wbBtn('测一条 id', _busy
+          wbBtn(_busy ? tr.processing : tr.scanAgain, _busy ? null : _discover),
+          wbBtn(tr.pairAndConnect, _busy ? null : () => _run(() => _connect(pair: true)), primary: true),
+          wbBtn(tr.connectOnly, _busy ? null : () => _run(() => _connect(pair: false))),
+          wbBtn(tr.testIdentity, _busy
               ? null
               : () => _run(() async {
                     final r = await widget.rest.adbShell('id');
-                    if (mounted) setState(() => _out = (r['error'] ?? r['output'] ?? '未返回结果').toString());
+                    if (mounted) setState(() => _out = (r['error'] ?? r['output'] ?? tr.noResult).toString());
                   })),
-          wbBtn('断开', _busy
+          wbBtn(tr.disconnect, _busy
               ? null
               : () => _run(() async {
                     final r = await widget.rest.adbStop();
                     if (!mounted) return;
                     setState(() => _out = r['ok'] == false
-                        ? (r['error'] ?? '断开失败').toString()
-                        : '已断开无线 ADB');
+                        ? (r['error'] ?? tr.disconnectFailed).toString()
+                        : tr.adbDisconnected);
                     await _refresh();
                   })),
-          wbBtn('打开开发者选项', _busy ? null : _openDev),
+          wbBtn(tr.openDeveloperOptions, _busy ? null : _openDev),
         ]),
         if (_out != null)
           Container(
@@ -1088,7 +1085,7 @@ class _VscreenPanelState extends State<VscreenPanel> {
             : await widget.rest.vscreenStop();
         if (!mounted) return;
         if (result['ok'] == false) {
-          setState(() => _err = (result['error'] ?? (start ? '启动失败' : '停止失败')).toString());
+          setState(() => _err = (result['error'] ?? (start ? tr.startFailed : tr.stopFailed)).toString());
         } else if (!start && result['running'] == false) {
           setState(() {
             _st = {...?_st, 'running': false};
@@ -1101,8 +1098,8 @@ class _VscreenPanelState extends State<VscreenPanel> {
       setState(() {
         _st = s;
         _shot = _ready ? widget.rest.vscreenShotUrl() : null;
-        if (start == false && s['running'] == true) _err ??= '虚拟屏仍在运行，请重试停止';
-        if (start == true && !_ready) _err ??= '虚拟屏还未就绪，请刷新状态或重试启动';
+        if (start == false && s['running'] == true) _err ??= tr.displayStillRunning;
+        if (start == true && !_ready) _err ??= tr.displayNotReady;
       });
     } catch (e) {
       if (mounted) setState(() => _err ??= '$e');
@@ -1123,7 +1120,7 @@ class _VscreenPanelState extends State<VscreenPanel> {
       await Future<void>.delayed(const Duration(milliseconds: 600));
       _updateShot();
     } catch (e) {
-      if (mounted) setState(() => _err = '按键失败：$e');
+      if (mounted) setState(() => _err = tr.keyFailed(e.toString()));
     }
   }
 
@@ -1136,13 +1133,13 @@ class _VscreenPanelState extends State<VscreenPanel> {
       final r = await widget.rest.vscreenLaunch(cmp);
       if (!mounted) return;
       if (r['ok'] == false) {
-        setState(() => _err = (r['error'] ?? '启动应用失败').toString());
+        setState(() => _err = (r['error'] ?? tr.launchFailed).toString());
         return;
       }
       await Future<void>.delayed(const Duration(milliseconds: 1500));
       _updateShot();
     } catch (e) {
-      if (mounted) setState(() => _err = '启动应用失败：$e');
+      if (mounted) setState(() => _err = tr.launchError(e.toString()));
     }
   }
 
@@ -1158,7 +1155,7 @@ class _VscreenPanelState extends State<VscreenPanel> {
       await Future<void>.delayed(const Duration(milliseconds: 500));
       _updateShot();
     } catch (e) {
-      if (mounted) setState(() => _err = '输入文字失败：$e');
+      if (mounted) setState(() => _err = tr.inputError(e.toString()));
     }
   }
 
@@ -1167,12 +1164,12 @@ class _VscreenPanelState extends State<VscreenPanel> {
     if (_busy || !_ready || size.isEmpty || !size.isFinite || !size.contains(d.localPosition)) return;
     final x = (d.localPosition.dx * dw / size.width).floor();
     final y = (d.localPosition.dy * dh / size.height).floor();
-    setState(() => _tapInfo = '点按 ($x, $y)');
+    setState(() => _tapInfo = tr.tapCoordinates(x.toString(), y.toString()));
     try {
       await widget.rest.vscreenTap(x, y);
       _updateShot();
     } catch (e) {
-      if (mounted && _ready) setState(() => _tapInfo = '点按失败：$e');
+      if (mounted && _ready) setState(() => _tapInfo = tr.tapError(e.toString()));
     }
   }
 
@@ -1185,59 +1182,58 @@ class _VscreenPanelState extends State<VscreenPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        wbRow('状态', s['running'] == true ? '运行中' : '未启动',
+        wbRow(tr.status, s['running'] == true ? tr.serviceRunning : tr.notStarted,
             tone: s['running'] == true ? Wb.ok : Wb.dim),
         if (s['running'] == true)
-          wbRow('显示器',
+          wbRow(tr.display,
               'displayId=${s['displayId'] ?? -1}'
-              '${(s['displayId'] as num? ?? -1) < 0 ? '（服务在跑但还没建屏）' : ''}',
+              '${(s['displayId'] as num? ?? -1) < 0 ? tr.displayNotCreated : ''}',
               tone: ((s['displayId'] as num? ?? -1) < 0) ? Wb.warn : Wb.dim),
-        wbRow('身份', '${s['level'] ?? '-'}'),
-        wbRow('分辨率', '${dw.toInt()} × ${dh.toInt()} @${s['dpi'] ?? '-'}'),
-        if (_err != null) wbRow('错误', _err!, tone: Wb.err),
+        wbRow(tr.identity, '${s['level'] ?? '-'}'),
+        wbRow(tr.resolution, '${dw.toInt()} × ${dh.toInt()} @${s['dpi'] ?? '-'}'),
+        if (_err != null) wbRow(tr.error, _err!, tone: Wb.err),
         if (s['priv'] != true)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-                '虚拟屏需要特权通道才能建屏：root、Shizuku（root 模式）或已连上的无线 ADB，'
-                '任选其一即可。可在「运行环境」里查看当前通道。',
+                tr.displayRequirements,
                 style: TextStyle(
                     color: Wb.warn.withValues(alpha: 0.95), fontSize: 10.5, height: 1.5)),
           ),
         Wrap(children: [
-          wbBtn('启动', _busy || _ready ? null : () => _refresh(start: true), primary: true),
-          wbBtn('停止', _busy || s['running'] != true ? null : () => _refresh(start: false)),
-          wbBtn(_ready ? '刷新截图' : '刷新状态', _busy ? null : () => _refresh()),
+          wbBtn(tr.start, _busy || _ready ? null : () => _refresh(start: true), primary: true),
+          wbBtn(tr.stop, _busy || s['running'] != true ? null : () => _refresh(start: false)),
+          wbBtn(_ready ? tr.refreshScreenshot : tr.refreshStatus, _busy ? null : () => _refresh()),
         ]),
         const SizedBox(height: 6),
         Wrap(children: [
-          wbBtn('返回', canControl ? () => _key('BACK') : null),
-          wbBtn('主页', canControl ? () => _key('HOME') : null),
-          wbBtn('任务', canControl ? () => _key('APP_SWITCH') : null),
+          wbBtn(tr.back, canControl ? () => _key('BACK') : null),
+          wbBtn(tr.home, canControl ? () => _key('HOME') : null),
+          wbBtn(tr.recentApps, canControl ? () => _key('APP_SWITCH') : null),
         ]),
         const SizedBox(height: 10),
-        Text('启动应用',
+        Text(tr.launchApp,
             style: TextStyle(color: Wb.text, fontSize: 12, fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),
         Row(children: [
           Expanded(
             child: wbInput(_cmp, 'com.android.settings/.Settings'),
           ),
-          wbBtn('启动应用', canControl ? _launch : null),
+          wbBtn(tr.launchApp, canControl ? _launch : null),
         ]),
         const SizedBox(height: 10),
-        Text('输入文字',
+        Text(tr.enterText,
             style: TextStyle(color: Wb.text, fontSize: 12, fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),
         Row(children: [
           Expanded(
-            child: wbInput(_text, '要输入的内容'),
+            child: wbInput(_text, tr.inputContent),
           ),
-          wbBtn('输入', canControl ? _sendText : null),
+          wbBtn(tr.inputAction, canControl ? _sendText : null),
         ]),
         if (_shot != null && _ready) ...[
           const SizedBox(height: 10),
-          Text(_tapInfo ?? '点画面任意位置 = 在虚拟屏上点一下',
+          Text(_tapInfo ?? tr.displayTapHint,
               style: TextStyle(color: Wb.dim, fontSize: 11)),
           const SizedBox(height: 6),
           Center(
@@ -1261,7 +1257,7 @@ class _VscreenPanelState extends State<VscreenPanel> {
                       );
                     },
                     errorBuilder: (_, _, _) => Center(
-                      child: Text('截不到图，请刷新截图', style: TextStyle(color: Wb.dim, fontSize: 12)),
+                      child: Text(tr.refreshToRetry, style: TextStyle(color: Wb.dim, fontSize: 12)),
                     ),
                   ),
                 ),
@@ -1304,12 +1300,12 @@ class _EnvPanelState extends State<EnvPanel> with WidgetsBindingObserver {
   Map<String, dynamic> _openai = const {};
 
   /// 启动方式的中文名
-  static const _modeCn = {
-    'auto': '自动',
+  static Map<String, String> get _startupModes => {
+    'auto': tr.automatic,
     'root': 'root',
     'shizuku': 'Shizuku',
-    'adb': '无线ADB',
-    'app': '应用自身',
+    'adb': tr.wirelessAdbShort,
+    'app': tr.appOnly,
   };
 
   Timer? _timer;
@@ -1342,7 +1338,7 @@ class _EnvPanelState extends State<EnvPanel> with WidgetsBindingObserver {
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('已复制$label')));
+        .showSnackBar(SnackBar(content: Text(tr.copiedItem(label.toString()))));
   }
 
   @override
@@ -1390,12 +1386,12 @@ class _EnvPanelState extends State<EnvPanel> with WidgetsBindingObserver {
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('已切换，重启引擎后生效')));
+            SnackBar(content: Text(tr.restartToApply)));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('切换失败：$e')));
+            .showSnackBar(SnackBar(content: Text(tr.switchFailed(e.toString()))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1420,13 +1416,13 @@ class _EnvPanelState extends State<EnvPanel> with WidgetsBindingObserver {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(ok
-                ? '已拿到 root，重启引擎后生效'
-                : '${m['error'] ?? '没拿到 root，可能没装 su 或授权被拒绝'}')));
+                ? tr.rootAcquired
+                : nativeMessage('${m['error'] ?? tr.rootUnavailable}'))));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('启用 root 失败：$e')));
+            .showSnackBar(SnackBar(content: Text(tr.rootFailed(e.toString()))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1443,7 +1439,7 @@ class _EnvPanelState extends State<EnvPanel> with WidgetsBindingObserver {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('授权请求失败：$e')));
+            .showSnackBar(SnackBar(content: Text(tr.permissionError(e.toString()))));
       }
     }
   }
@@ -1456,7 +1452,7 @@ class _EnvPanelState extends State<EnvPanel> with WidgetsBindingObserver {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('打不开 Shizuku：$e')));
+            .showSnackBar(SnackBar(content: Text(tr.shizukuOpenError(e.toString()))));
       }
     }
   }
@@ -1479,7 +1475,7 @@ class _EnvPanelState extends State<EnvPanel> with WidgetsBindingObserver {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('申请失败：$e')));
+            .showSnackBar(SnackBar(content: Text(tr.grantFailed(e.toString()))));
       }
     }
   }
@@ -1492,21 +1488,21 @@ class _EnvPanelState extends State<EnvPanel> with WidgetsBindingObserver {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        wbRow('特权通道', '${e['privName'] ?? e['levelName'] ?? '-'}'),
-        wbRow('引擎', e['engineUp'] == true ? '运行中' : '未运行',
+        wbRow(tr.privilegeChannel, nativeMessage('${e['privName'] ?? e['levelName'] ?? '-'}')),
+        wbRow(tr.engine, e['engineUp'] == true ? tr.serviceRunning : tr.notRunning,
             tone: e['engineUp'] == true ? Wb.ok : Wb.warn),
-        wbRow('无线 ADB',
+        wbRow(tr.wirelessAdb,
             (e['adbConnected'] == true ||
                     (e['adb'] is Map && (e['adb'] as Map)['connected'] == true))
-                ? '已连接'
-                : '未连接'),
-        wbRow('本地服务', '127.0.0.1:${e['port'] ?? '-'}'),
-        wbRow('会话', '${e['acpSession'] ?? '未建'}', mono: true),
+                ? tr.connected
+                : tr.disconnected),
+        wbRow(tr.localService, '127.0.0.1:${e['port'] ?? '-'}'),
+        wbRow(tr.chats, '${e['acpSession'] ?? tr.notCreated}', mono: true),
         wbRow('HOME', '${e['home'] ?? '-'}', mono: true),
         if ((e['engineError'] ?? '').toString().isNotEmpty)
-          wbRow('引擎错误', '${e['engineError']}', tone: Wb.err),
+          wbRow(tr.engineFailure, nativeMessage('${e['engineError']}'), tone: Wb.err),
         Wrap(children: [
-          wbBtn('重启引擎', _busy
+          wbBtn(tr.restartEngine, _busy
               ? null
               : () async {
                   setState(() => _busy = true);
@@ -1517,17 +1513,15 @@ class _EnvPanelState extends State<EnvPanel> with WidgetsBindingObserver {
                   }
                 },
               primary: true),
-          wbBtn('Web 控制台口令', _busy ? null : () async {
+          wbBtn(tr.webConsolePass, _busy ? null : () async {
             final generate = await showDialog<bool>(
               context: context,
               builder: (dialog) => AlertDialog(
-                title: const Text('本机 Web 控制台'),
-                content: Text('在本机浏览器打开 http://127.0.0.1:${e['port']}/，按提示粘贴口令。'
-                    '口令可访问会话并操作手机，请勿分享。\n\n'
-                    '新口令有效期为 30 分钟。生成后旧口令会立即失效。'),
+                title: Text(tr.localConsole),
+                content: Text(tr.webConsolePassHelp((e['port']).toString())),
                 actions: [
-                  TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('关闭')),
-                  TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('生成并复制')),
+                  TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(tr.close)),
+                  TextButton(onPressed: () => Navigator.pop(dialog, true), child: Text(tr.generateCopy)),
                 ],
               ),
             );
@@ -1535,12 +1529,12 @@ class _EnvPanelState extends State<EnvPanel> with WidgetsBindingObserver {
             setState(() => _busy = true);
             try {
               final key = await _native.invokeMethod<String>('webKey');
-              if (key == null || key.isEmpty) throw StateError('口令为空');
-              await _copy('控制台口令，有效期 30 分钟', key);
+              if (key == null || key.isEmpty) throw StateError(tr.emptyPass);
+              await _copy(tr.consoleExpiry, key);
             } catch (_) {
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('无法生成或复制口令，请重试')),
+                  SnackBar(content: Text(tr.generateCopyFailed)),
                 );
               }
             } finally {
@@ -1548,17 +1542,17 @@ class _EnvPanelState extends State<EnvPanel> with WidgetsBindingObserver {
             }
           }),
           if ((e['level'] ?? 0) == 0)
-            wbBtn('启用 root', _busy ? null : _enableRoot),
+            wbBtn(tr.enableRoot, _busy ? null : _enableRoot),
         ]),
         const SizedBox(height: 14),
-        Text('启动方式',
+        Text(tr.startupMode,
             style: TextStyle(color: Wb.text, fontSize: 12, fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final m in _modeCn.keys)
+            for (final m in _startupModes.keys)
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: _busy ? null : () => _setMode(m),
@@ -1569,7 +1563,7 @@ class _EnvPanelState extends State<EnvPanel> with WidgetsBindingObserver {
                     borderRadius: BorderRadius.circular(Wb.r8),
                     border: Border.all(color: mode == m ? Wb.accent : Wb.line),
                   ),
-                  child: Text(_modeCn[m] ?? m,
+                  child: Text(_startupModes[m] ?? m,
                       style: TextStyle(
                           color: mode == m ? Wb.accent : Wb.text, fontSize: 11.5)),
                 ),
@@ -1577,94 +1571,89 @@ class _EnvPanelState extends State<EnvPanel> with WidgetsBindingObserver {
           ],
         ),
         const SizedBox(height: 6),
-        Text('自动 = 先看 Shizuku，再试 root，都没有就用应用自身。'
-            '选 root 时会弹 Magisk 授权框，需要点「允许」。切完要重启引擎才生效。',
+        Text(tr.startupHelp,
             style: TextStyle(color: Wb.dim.withValues(alpha: 0.8), fontSize: 10, height: 1.5)),
         if (sz.isNotEmpty) ...[
           const SizedBox(height: 14),
           Text('Shizuku',
               style: TextStyle(color: Wb.text, fontSize: 12, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
-          wbRow('状态',
+          wbRow(tr.status,
               sz['installed'] != true
-                  ? '未安装'
+                  ? tr.notInstalled
                   : sz['granted'] == true
-                      ? '已授权（uid ${sz['uid'] ?? '-'}）'
+                      ? tr.grantedUid((sz['uid'] ?? '-').toString())
                       : sz['alive'] == true
-                          ? '已运行，未授权'
-                          : '未连上（服务没启动，或本应用还没被授权）',
+                          ? tr.runningNotGranted
+                          : tr.serviceNotConnected,
               tone: sz['granted'] == true ? Wb.ok : Wb.warn),
           const SizedBox(height: 4),
           Text(
             sz['installed'] != true
-                ? '装好后用 root 或无线调试把服务启动，再回这里授权。'
+                ? tr.installAndStart
                 : sz['granted'] == true
-                    ? '服务在跑，可以用了。'
+                    ? tr.serviceReady
                     : sz['alive'] == true
-                        ? '服务在跑，把本应用的授权勾上就能用。'
-                        : '打开 Shizuku 应用看服务状态：用「通过 root 启动」或「通过无线调试启动」把它跑起来，'
-                            '再回这里点「授权」。授权后要重启本应用，Shizuku 的连接才会建立。',
+                        ? tr.grantService
+                        : tr.shizukuGuide,
             style: TextStyle(color: Wb.dim.withValues(alpha: 0.8), fontSize: 10, height: 1.5),
           ),
           const SizedBox(height: 6),
           Wrap(children: [
             if (sz['installed'] == true && sz['alive'] == true && sz['granted'] != true)
-              wbBtn('授权', _askShizuku),
+              wbBtn(tr.authorize, _askShizuku),
             if (sz['installed'] == true && sz['alive'] != true)
-              wbBtn('打开 Shizuku', _openShizuku),
-            wbBtn('重新检测', _loadEnv),
+              wbBtn(tr.openShizuku, _openShizuku),
+            wbBtn(tr.recheckService, _loadEnv),
           ]),
         ],
         if (_openai.isNotEmpty) ...[
           const SizedBox(height: 14),
-          Text('AI 大脑接入',
+          Text(tr.aiBrain,
               style: TextStyle(color: Wb.text, fontSize: 12, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
           wbRow('base_url', '${_openai['baseUrl'] ?? ''}', mono: true),
           wbRow('api_key', '${_openai['apiKey'] ?? ''}', mono: true),
           const SizedBox(height: 6),
           Wrap(children: [
-            wbBtn('复制 base_url',
+            wbBtn(tr.copyBaseUrl,
                 () => _copy(' base_url', '${_openai['baseUrl'] ?? ''}')),
-            wbBtn('复制 api_key',
+            wbBtn(tr.copyApiKey,
                 () => _copy(' api_key', '${_openai['apiKey'] ?? ''}')),
-            wbBtn('复制整段配置', () {
+            wbBtn(tr.copyFullConfig, () {
               final u = '${_openai['baseUrl'] ?? ''}';
               final k = '${_openai['apiKey'] ?? ''}';
-              _copy('接入配置', 'base_url=$u\napi_key=$k');
+              _copy(tr.integrationConfig, 'base_url=$u\napi_key=$k');
             }),
           ]),
           const SizedBox(height: 6),
-          Text('在 twoyi（Mobilerun）的「大脑 → 自定义 OpenAI」里填上面两行，'
-              '它就能直接用本机的 WorkBuddy 账号和模型。'
-              '接口是 OpenAI Chat Completions：GET /v1/models、POST /v1/chat/completions（支持 stream）。',
+          Text(tr.integrationGuide,
               style: TextStyle(color: Wb.dim.withValues(alpha: 0.8), fontSize: 10, height: 1.5)),
         ],
         if (_perm.isNotEmpty) ...[
           const SizedBox(height: 14),
-          Text('系统权限',
+          Text(tr.systemPerms,
               style: TextStyle(color: Wb.text, fontSize: 12, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
-          wbRow('访问网络', _perm['network'] == true ? '已授予（安装时自动）' : '未授予',
+          wbRow(tr.internetAccess, _perm['network'] == true ? tr.autoGranted : tr.notGranted,
               tone: _perm['network'] == true ? Wb.ok : Wb.warn),
-          wbRow('外部存储', _perm['allFiles'] == true ? '已开启（可读写整卡）' : '未开启（只能写应用目录）',
+          wbRow(tr.externalStorage, _perm['allFiles'] == true ? tr.fullStorage : tr.appStorage,
               tone: _perm['allFiles'] == true ? Wb.ok : Wb.warn),
-          wbRow('通知', _perm['notification'] == true ? '已授权' : '未授权',
+          wbRow(tr.notifications, _perm['notification'] == true ? tr.authorized : tr.unauthorized,
               tone: _perm['notification'] == true ? Wb.ok : Wb.warn),
           const SizedBox(height: 6),
           Wrap(children: [
             if (_perm['allFiles'] != true)
-              wbBtn('开所有文件访问', () => _askPerm('allFiles')),
+              wbBtn(tr.allFilesAccess, () => _askPerm('allFiles')),
             if (_perm['notification'] != true)
-              wbBtn('申请通知', () => _askPerm('notification')),
-            wbBtn('刷新权限', () {
+              wbBtn(tr.requestNotifications, () => _askPerm('notification')),
+            wbBtn(tr.refreshPermissions, () {
               _loadPerm();
               _loadEnv();
             }),
           ]),
           const SizedBox(height: 6),
-          Text('Android 13 起普通存储权限不再弹窗，真正决定能不能写 /sdcard 的是「所有文件访问」，'
-              '它只能在系统设置里开（点按钮跳设置页，回来再点刷新）。',
+          Text(tr.allFilesGuide,
               style: TextStyle(color: Wb.dim.withValues(alpha: 0.8), fontSize: 10, height: 1.5)),
         ],
       ],
@@ -1716,7 +1705,7 @@ class UsagePanel extends StatelessWidget {
       if (!t.isBefore(weekStart)) week += c;
       if (!t.isBefore(todayStart)) today += c;
       final m = (r['m'] ?? '').toString();
-      final key = m.isEmpty ? '未记录' : m;
+      final key = m.isEmpty ? tr.notRecorded : m;
       final e = byModel.putIfAbsent(key, () => [0, 0]);
       e[0] += c;
       e[1] += 1;
@@ -1754,18 +1743,18 @@ class UsagePanel extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
       children: [
         Row(children: [
-          stat('今日', today, color: Wb.accent),
+          stat(tr.today, today, color: Wb.accent),
           const SizedBox(width: 8),
-          stat('近 7 天', week),
+          stat(tr.pastWeek, week),
           const SizedBox(width: 8),
-          stat('总计', all),
+          stat(tr.total, all),
         ]),
         const SizedBox(height: 6),
-        Text('共 ${usage.length} 轮对话 · 数据只存在本机，清数据会归零',
+        Text(tr.usageSummary(usage.length.toString()),
             style: TextStyle(color: Wb.dim.withValues(alpha: 0.8), fontSize: 10)),
         const SizedBox(height: 16),
         if (models.isNotEmpty) ...[
-          Text('按模型', style: TextStyle(color: Wb.text, fontSize: 12, fontWeight: FontWeight.w600)),
+          Text(tr.byModel, style: TextStyle(color: Wb.text, fontSize: 12, fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
           for (final e in models) ...[
             Padding(
@@ -1777,7 +1766,7 @@ class UsagePanel extends StatelessWidget {
                         style: TextStyle(color: Wb.text, fontSize: 12),
                         overflow: TextOverflow.ellipsis),
                   ),
-                  Text('${e.value[1].toInt()} 轮',
+                  Text(tr.turnCount((e.value[1].toInt()).toString()),
                       style: TextStyle(color: Wb.dim, fontSize: 10.5)),
                   const SizedBox(width: 10),
                   Text(fmtCredits(e.value[0]),
@@ -1789,7 +1778,7 @@ class UsagePanel extends StatelessWidget {
           const SizedBox(height: 12),
         ],
         if (recent.isNotEmpty) ...[
-          Text('最近', style: TextStyle(color: Wb.text, fontSize: 12, fontWeight: FontWeight.w600)),
+          Text(tr.recent, style: TextStyle(color: Wb.text, fontSize: 12, fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
           for (final r in recent)
             Padding(
@@ -1814,7 +1803,7 @@ class UsagePanel extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 20),
             child: Center(
-              child: Text('还没有用量记录', style: TextStyle(color: Wb.dim, fontSize: 12)),
+              child: Text(tr.noUsage, style: TextStyle(color: Wb.dim, fontSize: 12)),
             ),
           ),
       ],
@@ -1842,7 +1831,7 @@ class AppearancePanel extends StatefulWidget {
 }
 
 class _AppearancePanelState extends State<AppearancePanel> {
-  static const _modeCN = {'system': '跟随系统', 'light': '浅色', 'dark': '深色'};
+  static Map<String, String> get _themeModes => {'system': tr.followSystem, 'light': tr.light, 'dark': tr.dark};
 
   bool get _sysDark =>
       WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark;
@@ -1871,7 +1860,7 @@ class _AppearancePanelState extends State<AppearancePanel> {
       shrinkWrap: true,
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       children: [
-        Text('主题色', style: TextStyle(color: Wb.text, fontSize: 12, fontWeight: FontWeight.w600)),
+        Text(tr.accentColor, style: TextStyle(color: Wb.text, fontSize: 12, fontWeight: FontWeight.w600)),
         const SizedBox(height: 10),
         Wrap(
           spacing: 10,
@@ -1913,7 +1902,7 @@ class _AppearancePanelState extends State<AppearancePanel> {
           ],
         ),
         const SizedBox(height: 20),
-        Text('明暗', style: TextStyle(color: Wb.text, fontSize: 12, fontWeight: FontWeight.w600)),
+        Text(tr.brightness, style: TextStyle(color: Wb.text, fontSize: 12, fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         Row(
           children: [
@@ -1931,7 +1920,7 @@ class _AppearancePanelState extends State<AppearancePanel> {
                       borderRadius: BorderRadius.circular(Wb.r8),
                       border: Border.all(color: Wb.mode == k ? Wb.accent : Wb.line),
                     ),
-                    child: Text(_modeCN[k]!,
+                    child: Text(_themeModes[k]!,
                         style: TextStyle(
                             color: Wb.mode == k ? Wb.accent : Wb.dim, fontSize: 11.5)),
                   ),
@@ -1940,7 +1929,7 @@ class _AppearancePanelState extends State<AppearancePanel> {
           ],
         ),
         const SizedBox(height: 14),
-        Text('浅色主题下部分页面的分隔线对比度会弱一些，这是按深色优先调的，后续再细修。',
+        Text(tr.lightNote,
             style: TextStyle(color: Wb.dim.withValues(alpha: 0.8), fontSize: 10, height: 1.5)),
       ],
     );
@@ -1953,31 +1942,31 @@ class _AppearancePanelState extends State<AppearancePanel> {
 ///
 /// 值取自引擎的 configOptions.options[].value，引擎那边给的是英文，
 /// 这里翻成中文；引擎没给就原样显示，不猜。
-const Map<String, String> kModeCn = {
-  'default': '每次询问',
-  'acceptEdits': '自动接受改文件',
-  'plan': '只读规划',
-  'auto': '智能判断',
-  'dontAsk': '不再询问',
-  'bypassPermissions': '全部放行',
-  'fullAccess': '完全控制',
-  'delegate': '交给上级会话',
+Map<String, String> get modeLabels => {
+  'default': tr.askEveryTime,
+  'acceptEdits': tr.acceptEdits,
+  'plan': tr.planOnly,
+  'auto': tr.smartApproval,
+  'dontAsk': tr.neverAsk,
+  'bypassPermissions': tr.allowAll,
+  'fullAccess': tr.fullControl,
+  'delegate': tr.parentSession,
 };
 
-const Map<String, String> kThoughtCn = {
-  'minimal': '最少',
-  'low': '低',
-  'medium': '中',
-  'high': '高',
-  'xhigh': '很高',
-  'max': '最大',
-  'enabled': '模型默认',
-  'disabled': '关闭',
+Map<String, String> get thoughtLabels => {
+  'minimal': tr.minimal,
+  'low': tr.low,
+  'medium': tr.medium,
+  'high': tr.high,
+  'xhigh': tr.veryHigh,
+  'max': tr.maximum,
+  'enabled': tr.modelDefault,
+  'disabled': tr.close,
 };
 
-const Map<String, String> kSandboxCn = {
-  'true': '沙箱环境',
-  'false': '本机环境',
+Map<String, String> get sandboxLabels => {
+  'true': tr.sandboxEnv,
+  'false': tr.localEnv,
 };
 
 /// 「模型与参数」面板：权限模式、思考深度、沙箱、多任务。
@@ -2013,11 +2002,11 @@ class _ConfigPanelState extends State<ConfigPanel> {
   final Map<String, dynamic> _local = {};
 
   /// 组标题：configId -> 显示名
-  static const _sections = {
-    'mode': 'agent 操作权限',
-    'thought_level': '思考深度',
-    'sandbox': '运行环境',
-    'multitask': '并行任务',
+  static Map<String, String> get _sections => {
+    'mode': tr.agentPermissions,
+    'thought_level': tr.thinkingDepth,
+    'sandbox': tr.runtime,
+    'multitask': tr.parallelTasks,
   };
 
   dynamic _cur(String id) {
@@ -2031,9 +2020,9 @@ class _ConfigPanelState extends State<ConfigPanel> {
 
   String _label(String id, Object? v) {
     final s = v?.toString() ?? '';
-    if (id == 'mode') return kModeCn[s] ?? s;
-    if (id == 'thought_level') return kThoughtCn[s] ?? s;
-    if (id == 'sandbox') return kSandboxCn[s] ?? s;
+    if (id == 'mode') return modeLabels[s] ?? s;
+    if (id == 'thought_level') return thoughtLabels[s] ?? s;
+    if (id == 'sandbox') return sandboxLabels[s] ?? s;
     return s;
   }
 
@@ -2071,7 +2060,7 @@ class _ConfigPanelState extends State<ConfigPanel> {
             Padding(
               padding: const EdgeInsets.only(top: 24),
               child: Center(
-                child: Text('引擎还没下发配置项，先建一个会话',
+                child: Text(tr.startForConfig,
                     style: TextStyle(color: Wb.dim, fontSize: 12)),
               ),
             ),
@@ -2096,7 +2085,7 @@ class _ConfigPanelState extends State<ConfigPanel> {
       items.add(SwitchListTile(
         contentPadding: EdgeInsets.zero,
         dense: true,
-        title: Text('启用', style: TextStyle(color: Wb.text, fontSize: 12.5)),
+        title: Text(tr.enable, style: TextStyle(color: Wb.text, fontSize: 12.5)),
         value: cur == true,
         onChanged: (v) => _pick(id, v),
       ));
@@ -2164,14 +2153,17 @@ class _ConfigPanelState extends State<ConfigPanel> {
     return [
       Padding(
         padding: const EdgeInsets.only(top: 12, bottom: 6),
-        child: Row(
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 3,
           children: [
             Text(title,
                 style: TextStyle(
                     color: Wb.text, fontSize: 12.5, fontWeight: FontWeight.w600)),
-            const Spacer(),
             if (id == 'mode')
-              Text('决定 agent 动手前要不要问你',
+              Text(tr.approvalHelp,
                   style: TextStyle(
                       color: Wb.dim.withValues(alpha: 0.8), fontSize: 10)),
           ],
@@ -2205,11 +2197,10 @@ class CommandsPanel extends StatelessWidget {
           children: [
             Icon(Icons.terminal_outlined, size: 26, color: Wb.dim),
             const SizedBox(height: 10),
-            Text('引擎还没推送命令清单',
+            Text(tr.waitingCommands,
                 style: TextStyle(color: Wb.text, fontSize: 12.5)),
             const SizedBox(height: 4),
-            Text('新建一个会话后引擎会推 available_commands_update，\n'
-                '这里会列出 agent 能用的全部命令和技能。',
+            Text(tr.commandsHelp,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                     color: Wb.dim.withValues(alpha: 0.85), fontSize: 10.5, height: 1.5)),
@@ -2235,11 +2226,11 @@ class CommandsPanel extends StatelessWidget {
         children: [
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: Text('共 ${commands.length} 项 · 点一下直接发给引擎',
+          child: Text(tr.commandCount(commands.length.toString()),
               style: TextStyle(color: Wb.dim.withValues(alpha: 0.85), fontSize: 10.5)),
         ),
         if (plain.isNotEmpty) ...[
-          Text('命令',
+          Text(tr.command,
               style: TextStyle(
                   color: Wb.text, fontSize: 12, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
@@ -2247,7 +2238,7 @@ class CommandsPanel extends StatelessWidget {
           const SizedBox(height: 12),
         ],
         if (skills.isNotEmpty) ...[
-          Text('技能',
+          Text(tr.skills,
               style: TextStyle(
                   color: Wb.text, fontSize: 12, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
@@ -2290,7 +2281,7 @@ class CommandsPanel extends StatelessWidget {
                               fontWeight: FontWeight.w600)),
                       if (builtin) ...[
                         const SizedBox(width: 6),
-                        Text('内置',
+                        Text(tr.builtIn,
                             style: TextStyle(
                                 color: Wb.dim.withValues(alpha: 0.8), fontSize: 9.5)),
                       ],
@@ -2318,7 +2309,7 @@ class CommandsPanel extends StatelessWidget {
                   if (hint.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
-                      child: Text('参数：$hint',
+                      child: Text(tr.parameterLabel(hint.toString()),
                           style: TextStyle(
                               color: Wb.dim.withValues(alpha: 0.75), fontSize: 10)),
                     ),
@@ -2475,7 +2466,7 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
   // 返回授权页时只刷新未编辑的字段。打码的 App ID 永远只作提示。
   void _updateStatus(Map<String, dynamic> result, {bool reset = false}) {
     if (result['ok'] == false || result['feishu'] is! Map) {
-      throw WbRestError('${result['error'] ?? '未能读取飞书配置'}');
+      throw WbRestError('${result['error'] ?? tr.feishuReadFailed}');
     }
     final f = (result['feishu'] as Map).cast<String, dynamic>();
     setState(() {
@@ -2491,7 +2482,7 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
         _token.clear();
       }
       final masked = (f['appIdMask'] ?? f['appId'] ?? '').toString();
-      _appIdHint = masked.isEmpty ? 'cli_xxxxxxxxxxxxxxxx' : '$masked（留空保留）';
+      _appIdHint = masked.isEmpty ? 'cli_xxxxxxxxxxxxxxxx' : tr.keepBlank(masked.toString());
       _st = f;
       _err = null;
       _test = const {};
@@ -2526,8 +2517,8 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
         if (!mounted) return;
         _awaitingOAuth = false;
         _updateStatus(result);
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('已关闭飞书连接器，已保存的配置和凭证仍保留'),
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr.feishuDisabled),
           duration: Duration(seconds: 3),
         ));
         return;
@@ -2547,14 +2538,14 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
       //   这个判据由服务端给（needRestart），前端不自己猜。
       final needRestart = r['needRestart'] == true;
       if (!needRestart) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('已保存并启用 —— 下一条消息就生效，不用重启也不用新建对话'),
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr.feishuSavedNow),
           duration: Duration(seconds: 4),
         ));
         return;
       }
       // 首次接入：重启引擎让它认下这个 MCP server（只重启引擎，不动 App）
-      await _applyNow('已保存并启用飞书连接器');
+      await _applyNow(tr.feishuSaved);
     } catch (e) {
       if (mounted) setState(() => _err = '$e');
     } finally {
@@ -2575,7 +2566,7 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
     final onEngineRestarted = widget.onEngineRestarted;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _applying = true);
-    var message = '$saved。引擎未就绪，请到「运行环境」点「重启引擎」。';
+    var message = tr.feishuRestart(saved.toString());
     try {
       await rest.restartEngine();
       final deadline = DateTime.now().add(const Duration(seconds: 40));
@@ -2588,9 +2579,9 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
           // 只重试状态查询，避免反复发起会话握手。
           continue;
         }
-        message = '$saved。引擎已启动，会话未恢复，请在侧栏点「重连引擎」。';
+        message = tr.feishuReconnect(saved.toString());
         await onEngineRestarted?.call();
-        message = '$saved。首次接入已自动重启引擎。';
+        message = tr.feishuFirstRestart(saved.toString());
         break;
       }
     } catch (_) {
@@ -2610,14 +2601,13 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('清除飞书凭证？'),
-        content: const Text('将关闭连接器，删除本机保存的应用凭证、本人授权、权限范围和回调地址。'
-            '下次需要重新配置。只想暂停使用时，请选「关闭连接器」。'),
+        title: Text(tr.clearFeishu),
+        content: Text(tr.clearFeishuWarning),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(tr.cancel)),
           TextButton(
             onPressed: () => Navigator.pop(dialog, true),
-            child: Text('确认清除', style: TextStyle(color: Wb.err)),
+            child: Text(tr.confirmClear, style: TextStyle(color: Wb.err)),
           ),
         ],
       ),
@@ -2634,8 +2624,8 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
       _code.clear();
       _awaitingOAuth = false;
       _showManual = false;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('已清除全部飞书凭证'),
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(tr.feishuCleared),
         duration: Duration(seconds: 3),
       ));
     } catch (e) {
@@ -2650,7 +2640,7 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
     await Clipboard.setData(ClipboardData(text: t));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('已复制：$t'),
+      content: Text(tr.copiedLabel(t.toString())),
       duration: const Duration(seconds: 3),
     ));
   }
@@ -2671,10 +2661,10 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
     final scope = _scope.text.trim();
     final redirect = _redirect.text.trim();
     if (id.isEmpty && (_st['appIdMask'] ?? _st['appId'] ?? '').toString().isEmpty) {
-      throw WbRestError('请先填写飞书 App ID');
+      throw WbRestError(tr.enterAppId);
     }
     if (secret.isEmpty && _st['hasSecret'] != true) {
-      throw WbRestError('请先填写飞书 App Secret');
+      throw WbRestError(tr.enterAppSecret);
     }
     final scopeChanged = scope != (_st['scope'] ?? '');
     final redirectChanged = redirect != (_st['redirectUri'] ?? '');
@@ -2724,11 +2714,11 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
       final r = await widget.rest.connectorOauthStart();
       if (!mounted) return;
       if (r['ok'] != true) {
-        setState(() => _err = '${r['error'] ?? '打开授权页失败'}');
+        setState(() => _err = '${r['error'] ?? tr.authOpenFailed}');
       } else {
         _awaitingOAuth = true;
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('已打开浏览器，授权完成后切回 App，面板会自动刷新'),
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr.browserAuth),
           duration: Duration(seconds: 5),
         ));
       }
@@ -2756,8 +2746,8 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
         await _refresh();
         if (!mounted) return;
         if (_st['enabled'] != true) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('授权成功。点击「保存并启用」后即可使用飞书工具。'),
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(tr.feishuAuthSaved),
           ));
           return;
         }
@@ -2765,17 +2755,17 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
         //   token 在服务端每次调用现读。所以**不需要重启引擎、不需要新建会话**。
         //   只有「引擎压根还没认这个 MCP server」（首次接入）才需要重启。
         final needRestart = _st['engineRegistered'] != true;
-        String who = (r['name'] ?? '').toString().isEmpty ? '已切换为你本人身份' : r['name'];
+        String who = (r['name'] ?? '').toString().isEmpty ? tr.switchedToUser : r['name'];
         if (!needRestart) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('授权成功：$who —— 下一条消息就生效'),
+            content: Text(tr.authNextMessage(who.toString())),
             duration: const Duration(seconds: 4),
           ));
           return;
         }
-        await _applyNow('授权成功：$who');
+        await _applyNow(tr.authAs(who.toString()));
       } else {
-        setState(() => _err = '${r['error'] ?? '授权码无效'}');
+        setState(() => _err = '${r['error'] ?? tr.invalidCode}');
       }
     } catch (e) {
       if (mounted) setState(() => _err = '$e');
@@ -2855,8 +2845,8 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
       children: [
         // ── 外层：按应用折叠（目前只有飞书） ──
         _Fold(
-          title: '飞书',
-          badge: on ? '已启用' : '未启用',
+          title: tr.feishu,
+          badge: on ? tr.enabled : tr.disabledState,
           badgeColor: on ? Wb.ok : Wb.dim,
           open: _appOpen,
           onToggle: () => setState(() => _appOpen = !_appOpen),
@@ -2865,18 +2855,18 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
             children: [
               if (_st.isNotEmpty) ...[
                 wbRow(
-                    '身份',
+                    tr.identity,
                     isUser
-                        ? ('你本人（${(_st['userName'] ?? '').toString().isEmpty ? '已授权' : _st['userName']}）')
-                        : '机器人（应用身份）',
+                        ? (tr.personalAccount(((_st['userName'] ?? '').toString().isEmpty ? tr.authorized : _st['userName']).toString()))
+                        : tr.appBot,
                     tone: isUser ? Wb.ok : Wb.dim),
                 if ((_st['mcpUrl'] ?? '').toString().isNotEmpty)
-                  wbRow('MCP 端点', (_st['mcpUrl'] ?? '').toString()),
+                  wbRow(tr.mcpEndpoint, (_st['mcpUrl'] ?? '').toString()),
                 wbRow('App ID', (_st['appId'] ?? '').toString().isEmpty
-                    ? '（未填）'
+                    ? tr.blankField
                     : (_st['appId'] ?? '').toString()),
-                wbRow('Secret', _st['hasSecret'] == true ? '已保存' : '（未填）'),
-                wbRow('工具', '${_st['tools'] ?? 9} 个（消息/群 · 云文档 · 多维表格）'),
+                wbRow('Secret', _st['hasSecret'] == true ? tr.saved : tr.blankField),
+                wbRow(tr.tool, tr.feishuTools((_st['tools'] ?? 9).toString())),
                 if ((_st['redirectUri'] ?? '').toString().isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
@@ -2884,7 +2874,7 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
                       children: [
                         SizedBox(
                             width: 82,
-                            child: Text('重定向地址',
+                            child: Text(tr.redirectUri,
                                 style: TextStyle(color: Wb.dim, fontSize: 12))),
                         Expanded(
                           child: Text((_st['redirectUri'] ?? '').toString(),
@@ -2910,7 +2900,7 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
                 if ((_st['lastOauthError'] ?? '').toString().isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
-                    child: Text('上次授权失败：${(_st['lastOauthError'] ?? '')}',
+                    child: Text(tr.lastAuthFailed(nativeMessage(((_st['lastOauthError'] ?? '')).toString())),
                         style: TextStyle(color: Wb.err, fontSize: 11, height: 1.45)),
                   ),
                 if ((_st['appIdProblem'] ?? '').toString().isNotEmpty)
@@ -2922,21 +2912,21 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
                 if (!ready)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
-                    child: Text('填好 App ID 与 App Secret 才能启用。',
+                    child: Text(tr.feishuRequires,
                         style: TextStyle(color: Wb.warn, fontSize: 11)),
                   ),
               ],
               if (isUser && !on)
-                Text('本人授权已保存，点击「保存并启用」后即可使用。',
+                Text(tr.personalAuthSaved,
                     style: TextStyle(color: Wb.warn, fontSize: 12)),
-              if (_err != null) wbRow('错误', _err!, tone: Wb.err),
-              wbBtn('刷新状态', _busy ? null : _reload),
+              if (_err != null) wbRow(tr.error, _err!, tone: Wb.err),
+              wbBtn(tr.refreshStatus, _busy ? null : _reload),
               const SizedBox(height: 8),
 
               // ── 内层 ①：飞书自建应用 ──
               _Fold(
-                title: '飞书自建应用',
-                badge: ready ? '已配置' : '未配置',
+                title: tr.feishuCustom,
+                badge: ready ? tr.configured : tr.notConfigured,
                 badgeColor: ready ? Wb.ok : Wb.dim,
                 open: _secAppOpen,
                 onToggle: () => setState(() => _secAppOpen = !_secAppOpen),
@@ -2944,34 +2934,33 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '① 在开放平台建一个企业自建应用 ② 复制 App ID / App Secret 填到下面'
-                      ' ③ 把上面那条「重定向地址」加进白名单（端口要一字不差）',
+                      tr.feishuSteps,
                       style: TextStyle(color: Wb.dim, fontSize: 10.5, height: 1.5),
                     ),
                     const SizedBox(height: 6),
                     Wrap(spacing: 8, runSpacing: 6, children: [
-                      wbBtn('打开开放平台', _busy ? null : () => _openPortal('list')),
-                      wbBtn('凭证与基础信息', _busy ? null : () => _openPortal('baseinfo')),
+                      wbBtn(tr.openPlatform, _busy ? null : () => _openPortal('list')),
+                      wbBtn(tr.credentialsInfo, _busy ? null : () => _openPortal('baseinfo')),
                     ]),
                     const SizedBox(height: 10),
                     _field(_appId, 'App ID', _appIdHint),
                     _field(_secret, 'App Secret', _st['hasSecret'] == true
-                        ? '已保存，留空保留' : '填写后保存（不会回显）',
+                        ? tr.blankToKeep : tr.secretPlaceholder,
                         obscure: true),
-                    _field(_scope, '授权 scope',
-                        '去开放平台「权限管理」里抄各权限的「权限标识」，空格分隔；留空用默认'),
-                    _field(_redirect, '白名单里的重定向地址（可选）',
-                        '留空恢复当前本机回调地址'),
-                    Text('测试和授权会先保存修改，保持连接器当前开关状态。',
+                    _field(_scope, tr.authScopes,
+                        tr.scopeHint),
+                    _field(_redirect, tr.allowlistUri,
+                        tr.blankToReset),
+                    Text(tr.testWillSave,
                         style: TextStyle(color: Wb.dim, fontSize: 11)),
                     Wrap(children: [
-                      wbBtn('保存并启用', _busy ? null : () => _save(), primary: true),
-                      wbBtn('测试连接', _busy ? null : _testConn),
-                      wbBtn('关闭连接器', _busy || !on ? null : () => _save(enable: false)),
+                      wbBtn(tr.saveAndEnable, _busy ? null : () => _save(), primary: true),
+                      wbBtn(tr.testConnection, _busy ? null : _testConn),
+                      wbBtn(tr.disableConnector, _busy || !on ? null : () => _save(enable: false)),
                     ]),
                     TextButton(
                       onPressed: _busy ? null : _clear,
-                      child: Text('清除凭证', style: TextStyle(color: Wb.err)),
+                      child: Text(tr.clearCredentials, style: TextStyle(color: Wb.err)),
                     ),
                     if (_applying)
                       Padding(
@@ -2983,7 +2972,7 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
                               child: CircularProgressIndicator(strokeWidth: 2)),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: Text('正在重启引擎让新配置生效…',
+                            child: Text(tr.restartingForConfig,
                                 style: TextStyle(color: Wb.dim, fontSize: 11.5)),
                           ),
                         ]),
@@ -2995,8 +2984,8 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
 
               // ── 内层 ②：本人授权 ──
               _Fold(
-                title: '本人授权',
-                badge: isUser ? '已授权' : '未授权',
+                title: tr.userAuth,
+                badge: isUser ? tr.authorized : tr.unauthorized,
                 badgeColor: isUser ? Wb.ok : Wb.dim,
                 open: _secAuthOpen,
                 onToggle: () => setState(() => _secAuthOpen = !_secAuthOpen),
@@ -3005,34 +2994,32 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
                   children: [
                     Text(
                       isUser
-                          ? '当前以你本人身份调用，能读你个人的云文档、以你的名义发消息。'
-                          : '不授权时是机器人身份：只能访问被拉进群的资源。'
-                              '授权后能读你个人的云文档、以你的名义发消息。',
+                          ? tr.userAccessNote
+                          : tr.botAccessNote,
                       style: TextStyle(color: Wb.dim, fontSize: 11, height: 1.5),
                     ),
                     const SizedBox(height: 8),
                     Wrap(spacing: 8, runSpacing: 8, children: [
-                      wbBtn('用飞书账号授权', _busy ? null : _oauth),
-                      if (isUser) wbBtn('退出授权', _busy ? null : _oauthLogout),
-                      wbBtn(_showManual ? '收起手动粘贴' : '手动粘贴回调链接',
+                      wbBtn(tr.authorizeFeishu, _busy ? null : _oauth),
+                      if (isUser) wbBtn(tr.revokeAuth, _busy ? null : _oauthLogout),
+                      wbBtn(_showManual ? tr.hidePaste : tr.pasteCallback,
                           _busy ? null : () async => setState(() => _showManual = !_showManual)),
                     ]),
                     if (_showManual) ...[
                       const SizedBox(height: 8),
                       Text(
-                        '如果浏览器授权后无法打开本机回调页，'
-                        '请粘贴地址栏中含 code 和 state 的完整链接。发起授权后 5 分钟内有效。',
+                        tr.callbackHelp,
                         style: TextStyle(color: Wb.warn, fontSize: 10.5, height: 1.5),
                       ),
                       const SizedBox(height: 6),
                       Row(children: [
-                        Expanded(child: wbInput(_code, '粘贴完整回调链接')),
-                        wbBtn('提交', _busy ? null : _oauthManual),
+                        Expanded(child: wbInput(_code, tr.callbackLabel)),
+                        wbBtn(tr.submit, _busy ? null : _oauthManual),
                       ]),
                     ],
                     const SizedBox(height: 10),
-                    _field(_token, '用户 Token（可选）',
-                        '留空保留现有身份，退出授权可切回机器人', obscure: true),
+                    _field(_token, tr.userToken,
+                        tr.tokenHint, obscure: true),
                   ],
                 ),
               ),
@@ -3053,7 +3040,7 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_test['ok'] == true ? '连接正常' : '连接失败',
+                Text(_test['ok'] == true ? tr.connectionOk : tr.connectionFailed,
                     style: TextStyle(
                         color: _test['ok'] == true ? Wb.ok : Wb.err,
                         fontSize: 12,
@@ -3061,10 +3048,12 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
                 const SizedBox(height: 4),
                 Text(
                   _test['ok'] == true
-                      ? '身份：${_test['identity'] ?? '-'}\n'
-                          '机器人所在群：${_test['chats'] ?? 0} 个'
-                          '${_test['warn'] == null ? '' : '\n\n${_test['warn']}'}'
-                      : '${_test['error'] ?? '未知错误'}',
+                      ? tr.botGroups(
+                          (_test['identity'] ?? '-').toString(),
+                          (_test['chats'] ?? 0).toString(),
+                          _test['warn'] == null ? '' : '\n\n${_test['warn']}',
+                        )
+                      : '${_test['error'] ?? tr.unknownError}',
                   style: TextStyle(color: Wb.text, fontSize: 11.5, height: 1.5),
                 ),
               ],
@@ -3073,12 +3062,7 @@ class _ConnectorPanelState extends State<ConnectorPanel> with WidgetsBindingObse
         ],
         const SizedBox(height: 10),
         Text(
-          '说明\n'
-          '· 走 MCP：把飞书 16 个能力包成工具交给 AI，它能自己决定什么时候发消息、读写文档和表格。\n'
-          '· ★ 改完凭证下一条消息就生效，不用重启也不用新建对话（首次接入会自动重启一次引擎）。\n'
-          '· 工具调用是自动授权的，不会弹确认框，所以 AI 会连着做多步。\n'
-          '· 应用身份需要：开放平台开 im:chat:readonly / im:message / docx:document / bitable:app 等权限，并发布应用版本；机器人要先被拉进群。\n'
-          '· 凭证只存在本机 App 私有目录，不上传。',
+          tr.feishuInfo,
           style: TextStyle(color: Wb.dim, fontSize: 10.5, height: 1.6),
         ),
       ],

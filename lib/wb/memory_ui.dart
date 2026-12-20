@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../main.dart' show kvGet, kvSet;
+import 'language.dart';
 import 'memory.dart';
+import 'native_messages.dart';
 import 'rest.dart';
 import 'sheets.dart' show wbBtn, wbTag;
 import 'theme.dart';
@@ -14,26 +16,26 @@ import 'theme.dart';
 ///   · showMemoryEditDialog 新建 / 编辑 / 长按消息“记住”
 ///   · MemoryCenterPanel   记忆中心（搜索、分类、范围、固定、停用、回收站、导入、导出、旧文件入口）
 
-const Map<String, String> kMemTypeCn = {
-  'core': '核心',
-  'pref': '偏好',
-  'project': '项目',
-  'exp': '经验',
-  'short': '短期',
+Map<String, String> get memoryTypeLabels => {
+  'core': tr.core,
+  'pref': tr.preference,
+  'project': tr.project,
+  'exp': tr.procedure,
+  'short': tr.shortTerm,
 };
 
-String memScopeCn(String scope, String projectName) =>
-    scope == 'project' ? (projectName.isEmpty ? '项目' : '项目 · $projectName') : '本账号';
+String memoryScopeLabel(String scope, String projectName) =>
+    scope == 'project' ? (projectName.isEmpty ? tr.project : tr.projectLabel(projectName.toString())) : tr.accountScope;
 
 String _fmtTime(int ms) {
   if (ms <= 0) return '';
   final d = DateTime.fromMillisecondsSinceEpoch(ms);
   final now = DateTime.now();
   final diff = now.difference(d);
-  if (diff.inMinutes < 1) return '刚刚';
-  if (diff.inHours < 1) return '${diff.inMinutes} 分钟前';
-  if (diff.inDays < 1) return '${diff.inHours} 小时前';
-  if (diff.inDays < 30) return '${diff.inDays} 天前';
+  if (diff.inMinutes < 1) return tr.justNow;
+  if (diff.inHours < 1) return tr.minutesAgo(diff.inMinutes.toString());
+  if (diff.inDays < 1) return tr.hoursAgo(diff.inHours.toString());
+  if (diff.inDays < 30) return tr.daysAgo(diff.inDays.toString());
   return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 }
 
@@ -49,11 +51,17 @@ class MemoryRefBar extends StatelessWidget {
   const MemoryRefBar({
     super.key,
     required this.count,
+    this.previousCount = 0,
+    this.hasRepeat = false,
+    this.canRepeat = true,
     required this.tokens,
     required this.onOpen,
   });
 
   final int count;
+  final int previousCount;
+  final bool hasRepeat;
+  final bool canRepeat;
   final int tokens;
   final VoidCallback onOpen;
 
@@ -77,7 +85,11 @@ class MemoryRefBar extends StatelessWidget {
                 behavior: HitTestBehavior.opaque,
                 onTap: onOpen,
                 child: Text(
-                  tokens > 0 ? '将引用 $count 条 · 预计 $tokens token' : '已选 $count 条 · 等待重新估算',
+                  count == 0
+                      ? tr.usedBefore(previousCount.toString(), canRepeat ? tr.noRepeat : tr.lowBudget)
+                      : tokens > 0
+                          ? tr.willUse(count.toString(), hasRepeat ? tr.includesRepeat : '', tokens.toString())
+                          : tr.waitingEstimate(count.toString()),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: Wb.accent, fontSize: 11.5, fontWeight: FontWeight.w500),
@@ -91,7 +103,7 @@ class MemoryRefBar extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              child: Text('查看', style: TextStyle(fontSize: 11.5, color: Wb.accent)),
+              child: Text(count == 0 && canRepeat ? tr.reuse : tr.view, style: TextStyle(fontSize: 11.5, color: Wb.accent)),
             ),
           ],
         ),
@@ -106,6 +118,7 @@ Future<void> showMemRefSheet(
   required MemSelection sel,
   required String projectName,
   required ValueChanged<String> onRemove,
+  ValueChanged<String>? onRepeat,
   required VoidCallback onSkipTurn,
   required VoidCallback onPickProject,
 }) {
@@ -118,6 +131,7 @@ Future<void> showMemRefSheet(
       sel: sel,
       projectName: projectName,
       onRemove: onRemove,
+      onRepeat: onRepeat,
       onSkipTurn: onSkipTurn,
       onPickProject: onPickProject,
     ),
@@ -129,6 +143,7 @@ class _MemRefSheet extends StatefulWidget {
     required this.sel,
     required this.projectName,
     required this.onRemove,
+    required this.onRepeat,
     required this.onSkipTurn,
     required this.onPickProject,
   });
@@ -136,6 +151,7 @@ class _MemRefSheet extends StatefulWidget {
   final MemSelection sel;
   final String projectName;
   final ValueChanged<String> onRemove;
+  final ValueChanged<String>? onRepeat;
   final VoidCallback onSkipTurn;
   final VoidCallback onPickProject;
 
@@ -165,7 +181,7 @@ class _MemRefSheetState extends State<_MemRefSheet> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text('本次将引用的记忆',
+                    child: Text(_items.isEmpty ? tr.previousMemories : tr.selectedMemories,
                         style: TextStyle(color: Wb.text, fontSize: 14, fontWeight: FontWeight.w600)),
                   ),
                   IconButton(
@@ -182,7 +198,7 @@ class _MemRefSheetState extends State<_MemRefSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '本轮选中的内容会发给模型并随会话保留。上下文压缩前，普通记忆按版本去重，旧文件按片段去重，累计上限约 1000 token。',
+                      tr.referenceHelp(widget.sel.remaining.toString()),
                       style: TextStyle(color: Wb.dim, fontSize: 10.5, height: 1.5),
                     ),
                     const SizedBox(height: 8),
@@ -199,7 +215,7 @@ class _MemRefSheetState extends State<_MemRefSheet> {
                               children: [
                                 Padding(
                                   padding: const EdgeInsets.only(top: 1),
-                                  child: wbTag(kMemTypeCn[it.type] ?? it.type, color: Wb.accent),
+                                  child: wbTag(memoryTypeLabels[it.type] ?? it.type, color: Wb.accent),
                                 ),
                                 const SizedBox(width: 4),
                                 Expanded(
@@ -207,7 +223,7 @@ class _MemRefSheetState extends State<_MemRefSheet> {
                                       style: TextStyle(color: Wb.text, fontSize: 12.5, height: 1.45)),
                                 ),
                                 IconButton(
-                                  tooltip: '移除这条',
+                                  tooltip: tr.removeReference,
                                   visualDensity: VisualDensity.compact,
                                   icon: Icon(Icons.close, size: 16, color: Wb.dim),
                                   onPressed: () {
@@ -223,19 +239,37 @@ class _MemRefSheetState extends State<_MemRefSheet> {
                               runSpacing: 4,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                Text('本条约 ${it.tokens} token',
+                                Text(tr.itemTokenCost(it.repeated ? tr.reusePrefix : '', it.tokens.toString()),
                                     style: TextStyle(color: Wb.dim, fontSize: 10.5)),
                                 for (final r in it.reasons)
-                                  Text('· $r', style: TextStyle(color: Wb.dim, fontSize: 10.5)),
+                                  Text('· ${memoryReason(r)}', style: TextStyle(color: Wb.dim, fontSize: 10.5)),
                               ],
                             ),
                           ],
                         ),
                       ),
+                  if (widget.sel.previous.isNotEmpty && widget.onRepeat != null) ...[
+                    Text(tr.reuseCostHelp,
+                        style: TextStyle(color: Wb.dim, fontSize: 11.5)),
+                    for (final it in widget.sel.previous)
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(it.summary, style: TextStyle(color: Wb.text, fontSize: 12.5)),
+                        subtitle: Text(tr.standaloneCost(it.repeatCost.toString())),
+                        trailing: TextButton(
+                          onPressed: widget.sel.remaining < it.repeatCost ? null : () {
+                            Navigator.of(context).pop();
+                            widget.onRepeat!(it.id);
+                          },
+                          child: Text(widget.sel.remaining < it.repeatCost ? tr.noBudget : tr.reuse),
+                        ),
+                      ),
+                  ],
                   if (_items.length == widget.sel.items.length && widget.sel.block.isNotEmpty)
                     ExpansionTile(
                       tilePadding: EdgeInsets.zero,
-                      title: Text('查看实际发送的记忆内容', style: TextStyle(color: Wb.text, fontSize: 12)),
+                      title: Text(tr.viewMemoryPayload, style: TextStyle(color: Wb.text, fontSize: 12)),
                       children: [
                         SelectableText(widget.sel.block, style: TextStyle(color: Wb.dim, fontSize: 11.5)),
                       ],
@@ -245,7 +279,7 @@ class _MemRefSheetState extends State<_MemRefSheet> {
                       children: [
                         Expanded(
                           child: Text(
-                            '当前项目：${widget.projectName.isEmpty ? '未选择（只查本账号通用记忆）' : widget.projectName}',
+                            tr.currentProject((widget.projectName.isEmpty ? tr.accountOnly : widget.projectName).toString()),
                             style: TextStyle(color: Wb.dim, fontSize: 11.5),
                           ),
                         ),
@@ -254,7 +288,7 @@ class _MemRefSheetState extends State<_MemRefSheet> {
                             Navigator.of(context).pop();
                             widget.onPickProject();
                           },
-                          child: const Text('切换项目', style: TextStyle(fontSize: 12)),
+                          child: Text(tr.changeProject, style: TextStyle(fontSize: 12)),
                         ),
                       ],
                     ),
@@ -263,7 +297,7 @@ class _MemRefSheetState extends State<_MemRefSheet> {
                       children: [
                         Expanded(
                           child: Text(
-                        '本轮可以跳过追加和学习。此前写入的内容仍在会话里。', 
+                        tr.skipHelp,
                             style: TextStyle(color: Wb.dim, fontSize: 10.5, height: 1.4),
                           ),
                         ),
@@ -272,7 +306,7 @@ class _MemRefSheetState extends State<_MemRefSheet> {
                             Navigator.of(context).pop();
                             widget.onSkipTurn();
                           },
-                          child: Text('本次不追加、不学习', style: TextStyle(color: Wb.warn, fontSize: 12)),
+                          child: Text(tr.skipMemory, style: TextStyle(color: Wb.warn, fontSize: 12)),
                         ),
                       ],
                     ),
@@ -360,6 +394,7 @@ class _MemoryEditDialogState extends State<_MemoryEditDialog> {
   late String _type = 'pref';
   late String _scope = 'user';
   bool _expiryEdited = false;
+  bool _shareBody = false;
   int _expireDays = 0; // 0 = 永不
   bool _pinned = false;
   bool _busy = false;
@@ -382,6 +417,7 @@ class _MemoryEditDialogState extends State<_MemoryEditDialog> {
     if (e != null) {
       _type = (e['type'] ?? 'pref').toString();
       _scope = (e['scope'] ?? 'user').toString();
+      _shareBody = e['shareBody'] == true;
       _pinned = (e['pinned'] ?? 0) == 1;
       final exp = (e['expiresAt'] as num?)?.toInt() ?? 0;
       if (exp > 0) {
@@ -409,11 +445,11 @@ class _MemoryEditDialogState extends State<_MemoryEditDialog> {
   Future<void> _save() async {
     final summary = _summary.text.trim();
     if (summary.isEmpty) {
-      setState(() => _err = '摘要不能为空');
+      setState(() => _err = tr.summaryRequired);
       return;
     }
     if (_scope == 'project' && widget.projectId.isEmpty) {
-      setState(() => _err = '还没选择当前项目（去记忆中心顶部选一个）');
+      setState(() => _err = tr.chooseProjectFirst);
       return;
     }
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -423,6 +459,7 @@ class _MemoryEditDialogState extends State<_MemoryEditDialog> {
       if (widget.existing?['revision'] != null) 'revision': widget.existing!['revision'],
       'summary': summary,
       'body': _body.text.trim(),
+      'shareBody': _type != 'exp' && _shareBody,
       'tags': _tags.text.trim(),
       'factKey': _factKey.text.trim(),
       'type': _type,
@@ -457,14 +494,14 @@ class _MemoryEditDialogState extends State<_MemoryEditDialog> {
           context: context,
           builder: (ctx) => AlertDialog(
             backgroundColor: Wb.surface,
-            title: Text('已存在同一事实键', style: TextStyle(color: Wb.text, fontSize: 14)),
+            title: Text(tr.factKeyExists, style: TextStyle(color: Wb.text, fontSize: 14)),
             content: Text(
-              '「${_factKey.text.trim()}」已被占用：\n${ex['summary'] ?? ''}\n\n要用新内容覆盖旧值吗？（旧版本会留在历史里）',
+              tr.replaceFact(_factKey.text.trim(), (ex['summary'] ?? '').toString()),
               style: TextStyle(color: Wb.dim, fontSize: 12.5, height: 1.5),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('覆盖更新')),
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr.cancel)),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr.overwrite)),
             ],
           ),
         );
@@ -480,14 +517,14 @@ class _MemoryEditDialogState extends State<_MemoryEditDialog> {
       } else {
         setState(() {
           _busy = false;
-          _err = (r['error'] ?? '保存失败').toString();
+          _err = (r['error'] ?? tr.saveFailed).toString();
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
           _busy = false;
-          _err = '保存失败：$e';
+          _err = tr.saveFailedDetails(e.toString());
         });
       }
     }
@@ -498,7 +535,7 @@ class _MemoryEditDialogState extends State<_MemoryEditDialog> {
     final editing = widget.existing != null;
     return AlertDialog(
       backgroundColor: Wb.surface,
-      title: Text(editing ? '编辑记忆' : '记住一条', style: TextStyle(color: Wb.text, fontSize: 14)),
+      title: Text(editing ? tr.editMemory : tr.addMemory, style: TextStyle(color: Wb.text, fontSize: 14)),
       content: SizedBox(
         width: double.maxFinite,
         child: SingleChildScrollView(
@@ -511,7 +548,7 @@ class _MemoryEditDialogState extends State<_MemoryEditDialog> {
                 minLines: 2,
                 maxLines: 4,
                 style: TextStyle(color: Wb.text, fontSize: 13),
-                decoration: _deco('摘要（会被注入给模型的那句话）'),
+                decoration: _deco(tr.memorySummary),
               ),
               const SizedBox(height: 8),
               TextField(
@@ -519,35 +556,44 @@ class _MemoryEditDialogState extends State<_MemoryEditDialog> {
                 minLines: 2,
                 maxLines: 5,
                 style: TextStyle(color: Wb.text, fontSize: 12.5),
-                decoration: _deco('正文 / 备注（不默认注入，只存本机）'),
+                decoration: _deco(_type != 'exp' && _shareBody ? tr.sharedBody : tr.privateBody),
               ),
+              if (_type != 'exp')
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text(tr.allowExcerpts),
+                  subtitle: Text(tr.allowExcerptsHint),
+                  value: _shareBody,
+                  onChanged: _busy ? null : (v) => setState(() => _shareBody = v),
+                ),
               const SizedBox(height: 8),
               TextField(
                 controller: _tags,
                 style: TextStyle(color: Wb.text, fontSize: 12.5),
-                decoration: _deco('标签，逗号分隔（如：打包,ARM64）'),
+                decoration: _deco(tr.tagsHint),
               ),
               const SizedBox(height: 8),
               TextField(
                 controller: _factKey,
                 style: TextStyle(color: Wb.text, fontSize: 12.5),
-                decoration: _deco('事实键（可选，如 build.target_abi；同范围唯一）'),
+                decoration: _deco(tr.factKeyHint),
               ),
               if (_type == 'exp') ...[
                 const SizedBox(height: 8),
-                Text('经验字段（只对「经验」类型显示；执行前请核对当前界面与版本）',
+                Text(tr.procedureHelp,
                     style: TextStyle(color: Wb.dim, fontSize: 11)),
                 const SizedBox(height: 4),
                 TextField(
                   controller: _goal,
                   style: TextStyle(color: Wb.text, fontSize: 12.5),
-                  decoration: _deco('目标（要做成什么事）'),
+                  decoration: _deco(tr.procedureGoal),
                 ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: _precond,
                   style: TextStyle(color: Wb.text, fontSize: 12.5),
-                  decoration: _deco('前置条件（在什么界面/状态下）'),
+                  decoration: _deco(tr.preconditions),
                 ),
                 const SizedBox(height: 8),
                 TextField(
@@ -555,13 +601,13 @@ class _MemoryEditDialogState extends State<_MemoryEditDialog> {
                   minLines: 3,
                   maxLines: 6,
                   style: TextStyle(color: Wb.text, fontSize: 12.5),
-                  decoration: _deco('语义步骤（一行一步；不要写固定点击坐标，界面变了要重新识别）'),
+                  decoration: _deco(tr.procedureSteps),
                 ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: _success,
                   style: TextStyle(color: Wb.text, fontSize: 12.5),
-                  decoration: _deco('成功判据（怎么算做成）'),
+                  decoration: _deco(tr.successCriteria),
                 ),
                 const SizedBox(height: 8),
                 Row(
@@ -570,7 +616,7 @@ class _MemoryEditDialogState extends State<_MemoryEditDialog> {
                       child: TextField(
                         controller: _appPkg,
                         style: TextStyle(color: Wb.text, fontSize: 12.5),
-                        decoration: _deco('应用包名（可选）'),
+                        decoration: _deco(tr.optionalPackage),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -579,20 +625,20 @@ class _MemoryEditDialogState extends State<_MemoryEditDialog> {
                       child: TextField(
                         controller: _appVer,
                         style: TextStyle(color: Wb.text, fontSize: 12.5),
-                        decoration: _deco('版本'),
+                        decoration: _deco(tr.version),
                       ),
                     ),
                   ],
                 ),
               ],
               const SizedBox(height: 10),
-              Text('类型', style: TextStyle(color: Wb.dim, fontSize: 11)),
+              Text(tr.type, style: TextStyle(color: Wb.dim, fontSize: 11)),
               const SizedBox(height: 4),
               Wrap(
                 spacing: 6,
                 runSpacing: 4,
                 children: [
-                  for (final e in kMemTypeCn.entries)
+                  for (final e in memoryTypeLabels.entries)
                     ChoiceChip(
                       label: Text(e.value, style: const TextStyle(fontSize: 11.5)),
                       selected: _type == e.key,
@@ -601,22 +647,22 @@ class _MemoryEditDialogState extends State<_MemoryEditDialog> {
                 ],
               ),
               const SizedBox(height: 10),
-              Text('作用范围', style: TextStyle(color: Wb.dim, fontSize: 11)),
+              Text(tr.scope, style: TextStyle(color: Wb.dim, fontSize: 11)),
               const SizedBox(height: 4),
               Wrap(
                 spacing: 6,
                 runSpacing: 4,
                 children: [
                   ChoiceChip(
-                    label: const Text('本账号', style: TextStyle(fontSize: 11.5)),
+                    label: Text(tr.accountScope, style: TextStyle(fontSize: 11.5)),
                     selected: _scope == 'user',
                     onSelected: (_) => setState(() => _scope = 'user'),
                   ),
                   ChoiceChip(
                     label: Text(
                       widget.projectId.isEmpty
-                          ? '项目（未选择）'
-                          : memScopeCn('project', widget.projectName.isEmpty ? widget.projectId : widget.projectName),
+                          ? tr.projectUnset
+                          : memoryScopeLabel('project', widget.projectName.isEmpty ? widget.projectId : widget.projectName),
                       style: const TextStyle(fontSize: 11.5),
                     ),
                     selected: _scope == 'project',
@@ -627,25 +673,30 @@ class _MemoryEditDialogState extends State<_MemoryEditDialog> {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  Text('有效期', style: TextStyle(color: Wb.dim, fontSize: 11)),
+                  Text(tr.expiry, style: TextStyle(color: Wb.dim, fontSize: 11)),
                   const SizedBox(width: 10),
-                  DropdownButton<int>(
+                  Expanded(child: DropdownButton<int>(
+                    isExpanded: true,
                     value: _expireDays,
                     dropdownColor: Wb.surface,
                     style: TextStyle(color: Wb.text, fontSize: 12),
-                    items: const [
-                      DropdownMenuItem(value: 0, child: Text('永久')),
-                      DropdownMenuItem(value: 7, child: Text('7 天')),
-                      DropdownMenuItem(value: 30, child: Text('30 天')),
-                      DropdownMenuItem(value: 90, child: Text('90 天')),
+                    items: [
+                      DropdownMenuItem(value: 0, child: Text(tr.neverExpires)),
+                      DropdownMenuItem(value: 7, child: Text(tr.sevenDays)),
+                      DropdownMenuItem(value: 30, child: Text(tr.thirtyDays)),
+                      DropdownMenuItem(value: 90, child: Text(tr.ninetyDays)),
                     ],
                     onChanged: (v) => setState(() {
                       _expiryEdited = true;
                       _expireDays = v ?? 0;
                     }),
-                  ),
+                  )),
+                ],
+              ),
+              Row(
+                children: [
                   const Spacer(),
-                  Text('置顶', style: TextStyle(color: Wb.dim, fontSize: 11)),
+                  Text(tr.pin, style: TextStyle(color: Wb.dim, fontSize: 11)),
                   Switch(
                     value: _pinned,
                     onChanged: (v) => setState(() => _pinned = v),
@@ -664,11 +715,11 @@ class _MemoryEditDialogState extends State<_MemoryEditDialog> {
       actions: [
         TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(false),
-          child: const Text('取消'),
+          child: Text(tr.cancel),
         ),
         FilledButton(
           onPressed: _busy ? null : _save,
-          child: Text(_busy ? '保存中…' : '保存'),
+          child: Text(_busy ? tr.saving : tr.save),
         ),
       ],
     );
@@ -798,7 +849,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
       final scopes = <String>{};
       for (final e in pendingItems) {
         final s = (e['scope'] ?? '').toString();
-        scopes.add(s == 'global' ? '全局' : '项目 ${s.replaceFirst('project:', '')}');
+        scopes.add(s == 'global' ? tr.globalScope : tr.namedProject((s.replaceFirst('project:', '')).toString()));
       }
       final totalBytes =
           pendingItems.fold<int>(0, (a, e) => a + ((e['bytes'] as num?)?.toInt() ?? 0));
@@ -806,14 +857,14 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: Wb.surface,
-          title: Text('发现旧版记忆文件', style: TextStyle(color: Wb.text, fontSize: 14)),
+          title: Text(tr.legacyFound, style: TextStyle(color: Wb.text, fontSize: 14)),
           content: Text(
-            '只读扫描到 ${pendingItems.length} 个还没导入的 Markdown 记忆文件（来源：${scopes.join('、')}，合计约 ${((totalBytes + 1023) ~/ 1024)} KB）。\n\n原文件保留不动；由你挑要导入的条目，并选择归属到本账号还是当前项目。',
+            tr.legacyFoundInfo(pendingItems.length.toString(), scopes.join(tr.listSeparator), (((totalBytes + 1023) ~/ 1024)).toString()),
             style: TextStyle(color: Wb.dim, fontSize: 12.5, height: 1.5),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('稍后')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('去看看')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr.later)),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr.reviewFiles)),
           ],
         ),
       );
@@ -844,7 +895,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
         _loading = false;
         _trashCount = 0;
         _pendingCount = 0;
-        _err = '未识别账号：请先登录 WorkBuddy 账号';
+        _err = tr.signInRequired;
       });
       return;
     }
@@ -913,7 +964,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
       return true;
     } catch (_) {
       // 名称暂不可用时，仍允许查看记忆，显示条目自己的项目 ID。
-      if (interactive && mounted && version == _projectVersion) _toast('未能读取项目列表，请重试');
+      if (interactive && mounted && version == _projectVersion) _toast(tr.projectsLoadFailed);
       return false;
     }
   }
@@ -923,7 +974,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
     final owner = widget.ownerId;
     final sid = widget.sessionId;
     if (owner == null || sid == null) {
-      _toast('会话还没连上，稍后再试');
+      _toast(tr.chatNotReady);
       return;
     }
     setState(() => _changingProject = true);
@@ -931,14 +982,14 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
     try {
       r = await MemApi.setProject(sessionId: sid, owner: owner, projectId: id);
     } catch (_) {
-      if (mounted && version == _projectVersion) _toast('切换项目失败，请重试');
+      if (mounted && version == _projectVersion) _toast(tr.projectSwitchRetry);
       return;
     } finally {
       if (mounted && version == _projectVersion) setState(() => _changingProject = false);
     }
     if (!mounted || version != _projectVersion) return;
     if (r['ok'] != true) {
-      _toast((r['error'] ?? '切换失败').toString());
+      _toast((r['error'] ?? tr.switchError).toString());
       return;
     }
     setState(() {
@@ -955,7 +1006,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
     if (_changingProject) return;
     final owner = widget.ownerId;
     if (owner == null || owner.isEmpty || widget.sessionId == null) {
-      _toast('会话还没连上，稍后再试');
+      _toast(tr.chatNotReady);
       return;
     }
     final loaded = await _reloadProjects(interactive: true);
@@ -977,10 +1028,10 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('当前项目（与会话绑定）',
+                    Text(tr.chatProject,
                         style: TextStyle(color: Wb.text, fontSize: 14, fontWeight: FontWeight.w600)),
                     const SizedBox(height: 4),
-                    Text('未选择时只查本账号通用记忆；项目记忆只在其绑定的会话里生效。',
+                    Text(tr.projectScopeInfo,
                         style: TextStyle(color: Wb.dim, fontSize: 11)),
                     const SizedBox(height: 8),
                     ListTile(
@@ -988,7 +1039,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.close,
                           size: 18, color: _curProjectId.isEmpty ? Wb.accent : Wb.dim),
-                      title: Text('不选择项目', style: TextStyle(color: Wb.text, fontSize: 13)),
+                      title: Text(tr.noProject, style: TextStyle(color: Wb.text, fontSize: 13)),
                       onTap: () => Navigator.pop(ctx, {'id': '', 'name': ''}),
                     ),
                     for (final p in _projects.entries)
@@ -1010,7 +1061,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
                             controller: ctl,
                             style: TextStyle(color: Wb.text, fontSize: 13),
                             decoration: InputDecoration(
-                              hintText: '新建项目名，如：手机版开发',
+                              hintText: tr.newProjectHint,
                               hintStyle: TextStyle(color: Wb.dim, fontSize: 12),
                               isDense: true,
                               border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
@@ -1027,7 +1078,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
                               Navigator.pop(ctx, {'id': r['id'], 'name': r['name']});
                             }
                           },
-                          child: const Text('新建'),
+                          child: Text(tr.create),
                         ),
                       ],
                     ),
@@ -1049,7 +1100,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
   Future<void> _create() async {
     final owner = widget.ownerId;
     if (owner == null || owner.isEmpty) {
-      _toast('未识别账号，不能保存记忆');
+      _toast(tr.noAccountSave);
       return;
     }
     final ok = await showMemoryEditDialog(
@@ -1059,7 +1110,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
       projectName: _curProjectName,
     );
     if (ok) {
-      _toast('已保存');
+      _toast(tr.saved);
       _reload();
       widget.onChanged?.call();
     }
@@ -1085,7 +1136,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
       existing: m,
     );
     if (ok) {
-      _toast('已保存');
+      _toast(tr.saved);
       _reload();
       widget.onChanged?.call();
     }
@@ -1120,14 +1171,14 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Wb.surface,
-        title: Text('移到回收站', style: TextStyle(color: Wb.text, fontSize: 14)),
-        content: Text('「${m['summary'] ?? ''}」\n移到回收站后不再被引用，可以恢复。',
+        title: Text(tr.moveToTrash, style: TextStyle(color: Wb.text, fontSize: 14)),
+        content: Text(tr.trashDescription((m['summary'] ?? '').toString()),
             style: TextStyle(color: Wb.dim, fontSize: 12.5)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr.cancel)),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('移入回收站', style: TextStyle(color: Wb.err)),
+            child: Text(tr.trashAction, style: TextStyle(color: Wb.err)),
           ),
         ],
       ),
@@ -1135,7 +1186,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
     if (ok != true) return;
     final r = await MemApi.trash(id: (m['id'] ?? '').toString(), owner: owner);
     if (r['ok'] != true) {
-      _toast('删除失败：${r['error'] ?? '未知错误'}');
+      _toast(tr.deleteFailedDetails((r['error'] ?? tr.unknownError).toString()));
     }
     _reload();
     widget.onChanged?.call();
@@ -1146,7 +1197,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
     if (owner == null) return;
     final r = await MemApi.restore(id: (m['id'] ?? '').toString(), owner: owner);
     if (r['ok'] != true) {
-      _toast((r['error'] ?? '恢复失败').toString());
+      _toast((r['error'] ?? tr.restoreFailed).toString());
     }
     _reload();
     widget.onChanged?.call();
@@ -1159,14 +1210,14 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Wb.surface,
-        title: Text('彻底删除', style: TextStyle(color: Wb.text, fontSize: 14)),
-        content: Text('「${m['summary'] ?? ''}」将被永久删除，不能恢复。',
+        title: Text(tr.deleteForever, style: TextStyle(color: Wb.text, fontSize: 14)),
+        content: Text(tr.deleteIrreversible((m['summary'] ?? '').toString()),
             style: TextStyle(color: Wb.dim, fontSize: 12.5)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr.cancel)),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('彻底删除', style: TextStyle(color: Wb.err)),
+            child: Text(tr.deleteForever, style: TextStyle(color: Wb.err)),
           ),
         ],
       ),
@@ -1184,7 +1235,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
       final r = await MemApi.exportAll(owner);
       final j = (r['json'] ?? '').toString();
       if (j.isEmpty) {
-        _toast('没有可导出的记忆');
+        _toast(tr.noMemoriesToExport);
         return;
       }
       final list = (jsonDecode(j)['items'] as List?) ?? const [];
@@ -1193,7 +1244,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: Wb.surface,
-          title: Text('导出记忆 · ${list.length} 条', style: TextStyle(color: Wb.text, fontSize: 14)),
+          title: Text(tr.memoryExport(list.length.toString()), style: TextStyle(color: Wb.text, fontSize: 14)),
           content: SizedBox(
             width: double.maxFinite,
             height: 320,
@@ -1202,26 +1253,26 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('关闭')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.close)),
           ],
         ),
       );
     } catch (e) {
-      _toast('导出失败：$e');
+      _toast(tr.exportFailed(e.toString()));
     }
   }
 
   Future<void> _importLegacy() async {
     final owner = widget.ownerId;
     if (owner == null || owner.isEmpty) {
-      _toast('未识别账号，不能导入');
+      _toast(tr.signInToImport);
       return;
     }
     Map<String, dynamic> scan;
     try {
       scan = await MemApi.legacyScan(owner);
     } catch (e) {
-      _toast('扫描旧记忆失败：$e');
+      _toast(tr.legacyScanFailed(e.toString()));
       return;
     }
     final entries = ((scan['items'] as List?) ?? const [])
@@ -1229,7 +1280,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
     if (entries.isEmpty) {
-      _toast('没有找到旧版 Markdown 记忆文件');
+      _toast(tr.noLegacyFiles);
       return;
     }
     if (!mounted) return;
@@ -1240,26 +1291,26 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           backgroundColor: Wb.surface,
-          title: Text('导入旧版记忆文件', style: TextStyle(color: Wb.text, fontSize: 14)),
+          title: Text(tr.importLegacy, style: TextStyle(color: Wb.text, fontSize: 14)),
           content: SizedBox(
             width: double.maxFinite,
             height: 400,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('保留原文件，按来源和内容去重。每份文件每轮最多引用一个相关正文片段。',
+                Text(tr.legacyDetails,
                     style: TextStyle(color: Wb.dim, fontSize: 11, height: 1.4)),
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 6,
                   children: [
                     ChoiceChip(
-                      label: const Text('导入到本账号', style: TextStyle(fontSize: 11)),
+                      label: Text(tr.importAccount, style: TextStyle(fontSize: 11)),
                       selected: bulkScope == 'user',
                       onSelected: (_) => setLocal(() => bulkScope = 'user'),
                     ),
                     ChoiceChip(
-                      label: Text(_curProjectName.isEmpty ? '导入到当前项目（未选）' : '导入到项目 · $_curProjectName',
+                      label: Text(_curProjectName.isEmpty ? tr.importNoProject : tr.importProject(_curProjectName.toString()),
                           style: const TextStyle(fontSize: 11)),
                       selected: bulkScope == 'project',
                       onSelected: _curProjectId.isEmpty ? null : (_) => setLocal(() => bulkScope = 'project'),
@@ -1285,8 +1336,13 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
                             });
                           },
                           title: Text(
-                            '${e['name']}  ·  ${e['scope']}  ·  ${e['bytes']} 字节'
-                            '${e['oversized'] == true ? '  ·  文件过大，已跳过' : ''}${e['imported'] == true ? '  ·  已导入' : ''}',
+                            tr.legacyFileInfo(
+                              e['name'].toString(),
+                              e['scope'].toString(),
+                              e['bytes'].toString(),
+                              e['oversized'] == true ? tr.tooLargeSkipped : '',
+                              e['imported'] == true ? tr.imported : '',
+                            ),
                             style: TextStyle(color: Wb.text, fontSize: 12),
                           ),
                           subtitle: Text(
@@ -1303,7 +1359,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
             FilledButton(
               onPressed: checked.isEmpty
                   ? null
@@ -1321,7 +1377,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
                       }
                       Navigator.pop(ctx, picks);
                     },
-              child: Text('导入所选（${checked.length}）'),
+              child: Text(tr.importSelected(checked.length.toString())),
             ),
           ],
         ),
@@ -1330,11 +1386,11 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
     if (picked == null || picked.isEmpty) return;
     try {
       final r = await MemApi.legacyImport(owner: owner, projectId: _curProjectId, picks: picked);
-      _toast('导入 ${r['imported'] ?? 0} 条，跳过 ${r['skipped'] ?? 0} 条（重复、文件变动、敏感内容或读取失败）');
+      _toast(tr.importSummary((r['imported'] ?? 0).toString(), (r['skipped'] ?? 0).toString()));
       _reload();
       widget.onChanged?.call();
     } catch (e) {
-      _toast('导入失败：$e');
+      _toast(tr.importFailed(e.toString()));
     }
   }
 
@@ -1355,11 +1411,11 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('智能记忆（本机）', style: TextStyle(color: Wb.text, fontSize: 13)),
+                    Text(tr.smartMemoryLocal, style: TextStyle(color: Wb.text, fontSize: 13)),
                     Text(
                       widget.enabled
-                          ? '相关记忆会随消息发给模型并保留在会话中。自动学习只生成待确认候选。' 
-                          : '本机智能记忆已关闭。引擎仍可使用原生记忆，已有历史会保留。',
+                          ? tr.smartMemoryInfo
+                          : tr.smartMemoryOff,
                       style: TextStyle(color: Wb.dim, fontSize: 10.5, height: 1.4),
                     ),
                   ],
@@ -1380,7 +1436,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
             const SizedBox(width: 4),
             Expanded(
               child: Text(
-                '当前项目：${_curProjectName.isEmpty ? '未选择（只查本账号通用记忆）' : _curProjectName}',
+                tr.currentProject((_curProjectName.isEmpty ? tr.accountOnly : _curProjectName).toString()),
                 style: TextStyle(color: Wb.text, fontSize: 12),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -1388,7 +1444,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
             ),
             TextButton(
               onPressed: _changingProject ? null : _pickProject,
-              child: const Text('选择/新建', style: TextStyle(fontSize: 11.5)),
+              child: Text(tr.selectCreate, style: TextStyle(fontSize: 11.5)),
             ),
           ],
         ),
@@ -1397,7 +1453,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
           controller: _search,
           style: TextStyle(color: Wb.text, fontSize: 13),
           decoration: InputDecoration(
-            hintText: '搜索记忆（关键词 / 标签 / 事实键）',
+            hintText: tr.searchMemory,
             hintStyle: TextStyle(color: Wb.dim, fontSize: 12),
             prefixIcon: Icon(Icons.search, size: 18, color: Wb.dim),
             isDense: true,
@@ -1416,11 +1472,11 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
           runSpacing: 4,
           children: [
             for (final e in <List<String>>[
-              ['all', '全部'],
-              ['pending', _pendingCount > 0 ? '待确认 $_pendingCount' : '待确认'],
-              ['user', '本账号'],
-              ['project', _curProjectId.isEmpty ? '全部项目' : '当前项目'],
-              ['trash', '回收站'],
+              ['all', tr.all],
+              ['pending', _pendingCount > 0 ? tr.pendingCount(_pendingCount.toString()) : tr.pending],
+              ['user', tr.accountScope],
+              ['project', _curProjectId.isEmpty ? tr.allProjects : tr.currentProjectOnly],
+              ['trash', tr.trash],
             ])
               ChoiceChip(
                 label: Text(e[1], style: const TextStyle(fontSize: 11)),
@@ -1439,14 +1495,14 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
           runSpacing: 4,
           children: [
             ChoiceChip(
-              label: const Text('所有类型', style: TextStyle(fontSize: 11)),
+              label: Text(tr.allTypes, style: TextStyle(fontSize: 11)),
               selected: _type == 'all',
               onSelected: (_) {
                 setState(() => _type = 'all');
                 _reload();
               },
             ),
-            for (final e in kMemTypeCn.entries)
+            for (final e in memoryTypeLabels.entries)
               ChoiceChip(
                 label: Text(e.value, style: const TextStyle(fontSize: 11)),
                 selected: _type == e.key,
@@ -1458,19 +1514,21 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
           ],
         ),
         const SizedBox(height: 8),
-        Row(
+        Wrap(
           children: [
-            wbBtn('新建记忆', _create, primary: true),
-            wbBtn('导入旧文件', _importLegacy),
-            wbBtn('导出', _export),
+            wbBtn(tr.newMemory, _create, primary: true),
+            wbBtn(tr.importOld, _importLegacy),
+            wbBtn(tr.exportAction, _export),
           ],
         ),
         const SizedBox(height: 2),
         Text(
-          '共 ${_items?.length ?? 0} 条'
-          '${_pendingCount > 0 ? ' · 待确认 $_pendingCount 条' : ''}'
-          '${_trashCount > 0 ? ' · 回收站 $_trashCount 条' : ''}'
-          '${_loading ? ' · 读取中…' : ''}',
+          tr.memoryCounts(
+            (_items?.length ?? 0).toString(),
+            _pendingCount > 0 ? tr.pendingSuffix(_pendingCount.toString()) : '',
+            _trashCount > 0 ? tr.trashSuffix(_trashCount.toString()) : '',
+            _loading ? tr.loadingSuffix : '',
+          ),
           style: TextStyle(color: Wb.dim, fontSize: 10.5),
         ),
         const SizedBox(height: 6),
@@ -1481,10 +1539,10 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
             padding: const EdgeInsets.symmetric(vertical: 10),
             child: Text(
               _scope == 'trash'
-                  ? '回收站是空的'
+                  ? tr.trashEmpty
                   : _scope == 'pending'
-                      ? '没有待确认的候选。说「以后…」「记住…」、纠正上一轮，或在操作成功后说「好了」，会自动生成候选到这里。'
-                      : '还没有记忆。可以点「新建记忆」、长按聊天消息「记住」，或从旧版 Markdown 导入。',
+                      ? tr.noSuggestions
+                      : tr.noMemories,
               style: TextStyle(color: Wb.dim, fontSize: 12, height: 1.5),
             ),
           ),
@@ -1500,7 +1558,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
   Widget _pendingRow(Map<String, dynamic> m) {
     final type = (m['type'] ?? 'pref').toString();
     final scope = (m['scope'] ?? 'user').toString();
-    final reason = (m['candidateReason'] ?? '').toString();
+    final reason = memoryReason((m['candidateReason'] ?? '').toString());
     int hits = 1;
     try {
       final ev = m['evidence'];
@@ -1510,10 +1568,10 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
       }
     } catch (_) {}
     final sub = <String>[
-      kMemTypeCn[type] ?? type,
-      memScopeCn(scope, _editingProjectName(m)),
+      memoryTypeLabels[type] ?? type,
+      memoryScopeLabel(scope, _editingProjectName(m)),
       if (reason.isNotEmpty) reason,
-      if (hits > 1) '出现 $hits 次',
+      if (hits > 1) tr.timesSeen(hits.toString()),
     ].join(' · ');
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
@@ -1535,19 +1593,19 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
           ),
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 2),
-            child: Row(
+            child: Wrap(
               children: [
                 TextButton(
                   onPressed: () => _confirmCandidate(m),
-                  child: Text('确认保存', style: TextStyle(color: Wb.accent, fontSize: 12)),
+                  child: Text(tr.approveAndSave, style: TextStyle(color: Wb.accent, fontSize: 12)),
                 ),
                 TextButton(
                   onPressed: () => _editCandidate(m),
-                  child: Text('编辑', style: TextStyle(color: Wb.dim, fontSize: 12)),
+                  child: Text(tr.edit, style: TextStyle(color: Wb.dim, fontSize: 12)),
                 ),
                 TextButton(
                   onPressed: () => _rejectCandidate(m),
-                  child: Text('忽略', style: TextStyle(color: Wb.dim, fontSize: 12)),
+                  child: Text(tr.ignore, style: TextStyle(color: Wb.dim, fontSize: 12)),
                 ),
               ],
             ),
@@ -1588,14 +1646,14 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
       final r = await MemApi.save(_candidatePayload(m));
       if (!mounted || owner != widget.ownerId) return;
       if (r['ok'] == true) {
-        _toast('已确认保存');
+        _toast(tr.approvedSaved);
         _reload();
         widget.onChanged?.call();
       } else {
-        _toast((r['error'] ?? '确认失败').toString());
+        _toast((r['error'] ?? tr.approvalFailed).toString());
       }
     } catch (e) {
-      _toast('确认失败：$e');
+      _toast(tr.approvalError(e.toString()));
     }
   }
 
@@ -1610,7 +1668,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
       existing: m,
     );
     if (ok) {
-      _toast('已确认保存');
+      _toast(tr.approvedSaved);
       _reload();
       widget.onChanged?.call();
     }
@@ -1623,13 +1681,13 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
       final r = await MemApi.reject(id: (m['id'] ?? '').toString(), owner: owner);
       if (!mounted) return;
       if (r['ok'] == true) {
-        _toast('已忽略这条候选');
+        _toast(tr.suggestionIgnored);
         _reload();
       } else {
-        _toast('忽略失败');
+        _toast(tr.ignoreFailed);
       }
     } catch (e) {
-      _toast('忽略失败：$e');
+      _toast(tr.ignoreError(e.toString()));
     }
   }
 
@@ -1638,18 +1696,18 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
     final cb = widget.onRunExp;
     if (cb == null) return;
     if (!widget.enabled || m['state'] != 'active') {
-      _toast('请先开启智能记忆并启用这条经验');
+      _toast(tr.enableProcedureFirst);
       return;
     }
     if (m['scope'] == 'project' && m['projectId'] != _curProjectId) {
-      _toast('请在对应项目的新会话里使用这条经验');
+      _toast(tr.procedureNeedsProject);
       return;
     }
     final id = (m['id'] ?? '').toString();
     final goal = (m['goal'] ?? '').toString().trim().isNotEmpty
         ? (m['goal'] ?? '').toString().trim()
         : (m['summary'] ?? '').toString().trim();
-    final prompt = '按经验记忆 #$id 执行：$goal\n（先重新识别当前界面再按步骤操作；完成后按成功判据自查并回报结果）';
+    final prompt = tr.procedureDraft(id, goal);
     Navigator.of(context).pop();
     cb(id, prompt);
   }
@@ -1661,19 +1719,19 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
       final r = await MemApi.verifyExp(id: (m['id'] ?? '').toString(), owner: owner, ok: ok);
       if (!mounted) return;
       if (r['ok'] != true) {
-        _toast((r['error'] ?? '操作失败').toString());
+        _toast((r['error'] ?? tr.actionFailed).toString());
         return;
       }
       if (ok) {
-        _toast('已记为验证成功（累计成功 ${r['successCount'] ?? 0} 次）');
+        _toast(tr.verifiedOk((r['successCount'] ?? 0).toString()));
       } else if ((r['state'] ?? '') == 'disabled') {
-        _toast('连续失败 ${r['failCount'] ?? 3} 次，已自动停用，请复核步骤');
+        _toast(tr.autoDisabled((r['failCount'] ?? 3).toString()));
       } else {
-        _toast('已记为验证失败（连续失败 ${r['failCount'] ?? 1} 次）');
+        _toast(tr.verifiedFailed((r['failCount'] ?? 1).toString()));
       }
       _reload();
     } catch (e) {
-      _toast('操作失败：$e');
+      _toast(tr.actionError(e.toString()));
     }
   }
 
@@ -1689,25 +1747,25 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
     final expires = (m['expiresAt'] as num?)?.toInt() ?? 0;
     final expired = expires > 0 && expires < DateTime.now().millisecondsSinceEpoch;
     final src = (m['source'] ?? 'manual').toString();
-    final srcCn = src == 'chat'
-        ? '来自聊天'
+    final sourceLabel = src == 'chat'
+        ? tr.fromChat
         : src == 'legacy'
-            ? '旧文件导入'
+            ? tr.fromLegacy
             : src == 'import'
-                ? '导入'
-                : '手动';
+                ? tr.importAction
+                : tr.manual;
     final sub = <String>[
-      kMemTypeCn[type] ?? type,
-      memScopeCn(scope, _editingProjectName(m)),
+      memoryTypeLabels[type] ?? type,
+      memoryScopeLabel(scope, _editingProjectName(m)),
       if (factKey.isNotEmpty) factKey,
       if (updated > 0) _fmtTime(updated),
-      srcCn,
-      if (expires > 0) expired ? '已过期' : '有效至 ${_fmtTime(expires).replaceAll('前', '')}',
+      sourceLabel,
+      if (expires > 0) expired ? tr.expired : tr.validUntil(MaterialLocalizations.of(context).formatMediumDate(DateTime.fromMillisecondsSinceEpoch(expires))),
       if (type == 'exp' && ((m['successCount'] ?? 0) != 0 || (m['failCount'] ?? 0) != 0))
-        '成功 ${m['successCount'] ?? 0} · 连续失败 ${m['failCount'] ?? 0}',
+        tr.successStats((m['successCount'] ?? 0).toString(), (m['failCount'] ?? 0).toString()),
       if ((m['reviewNote'] ?? '').toString().isNotEmpty) (m['reviewNote'] ?? '').toString(),
-      if (disabled) '已停用',
-      if (pinned) '已置顶',
+      if (disabled) tr.disabled,
+      if (pinned) tr.pinned,
     ].join(' · ');
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
@@ -1742,25 +1800,25 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
             if (v == 'expFail') _verifyExp(m, false);
           },
           itemBuilder: (_) => trashed
-              ? const [
-                  PopupMenuItem(value: 'restore', child: Text('恢复', style: TextStyle(fontSize: 12.5))),
-                  PopupMenuItem(value: 'purge', child: Text('彻底删除', style: TextStyle(fontSize: 12.5))),
+              ? [
+                  PopupMenuItem(value: 'restore', child: Text(tr.restore, style: TextStyle(fontSize: 12.5))),
+                  PopupMenuItem(value: 'purge', child: Text(tr.deleteForever, style: TextStyle(fontSize: 12.5))),
                 ]
               : [
-                  const PopupMenuItem(value: 'edit', child: Text('编辑', style: TextStyle(fontSize: 12.5))),
+                  PopupMenuItem(value: 'edit', child: Text(tr.edit, style: TextStyle(fontSize: 12.5))),
                   if (type == 'exp') ...[
-                    const PopupMenuItem(value: 'runExp', child: Text('填入经验，确认后发送', style: TextStyle(fontSize: 12.5))),
-                    const PopupMenuItem(value: 'expOk', child: Text('验证成功', style: TextStyle(fontSize: 12.5))),
-                    const PopupMenuItem(value: 'expFail', child: Text('验证失败', style: TextStyle(fontSize: 12.5))),
+                    PopupMenuItem(value: 'runExp', child: Text(tr.fillProcedure, style: TextStyle(fontSize: 12.5))),
+                    PopupMenuItem(value: 'expOk', child: Text(tr.verified, style: TextStyle(fontSize: 12.5))),
+                    PopupMenuItem(value: 'expFail', child: Text(tr.verificationFailed, style: TextStyle(fontSize: 12.5))),
                   ],
                   PopupMenuItem(
                       value: 'pin',
-                      child: Text(pinned ? '取消固定' : '固定', style: const TextStyle(fontSize: 12.5))),
+                      child: Text(pinned ? tr.unpin : tr.pinAction, style: const TextStyle(fontSize: 12.5))),
                   PopupMenuItem(
                       value: 'state',
-                      child: Text(disabled ? '启用' : '停用',
+                      child: Text(disabled ? tr.enable : tr.disable,
                           style: const TextStyle(fontSize: 12.5))),
-                  const PopupMenuItem(value: 'trash', child: Text('移到回收站', style: TextStyle(fontSize: 12.5))),
+                  PopupMenuItem(value: 'trash', child: Text(tr.moveToTrash, style: TextStyle(fontSize: 12.5))),
                 ],
         ),
       ),
@@ -1776,24 +1834,24 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
         tilePadding: EdgeInsets.zero,
         childrenPadding: EdgeInsets.zero,
         dense: true,
-        title: Text('旧版 Markdown 记忆（原文件入口）',
+        title: Text(tr.legacyFiles,
             style: TextStyle(color: Wb.dim, fontSize: 12, fontWeight: FontWeight.w500)),
         children: [
           Row(
             children: [
-              wbBtn('新建 md', _legacyCreate),
-              wbBtn('刷新', _loadLegacy),
+              wbBtn(tr.newMarkdown, _legacyCreate),
+              wbBtn(tr.refresh, _loadLegacy),
             ],
           ),
           if (_legacyErr.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
-              child: Text('读不到旧记忆：$_legacyErr', style: TextStyle(color: Wb.err, fontSize: 11.5)),
+              child: Text(tr.oldMemoryError(_legacyErr.toString()), style: TextStyle(color: Wb.err, fontSize: 11.5)),
             )
           else if (_legacy == null)
-            Text('读取中…', style: TextStyle(color: Wb.dim, fontSize: 11.5))
+            Text(tr.loading, style: TextStyle(color: Wb.dim, fontSize: 11.5))
           else if (_legacy!.isEmpty)
-            Text('还没有旧版记忆文件', style: TextStyle(color: Wb.dim, fontSize: 11.5))
+            Text(tr.legacyEmpty, style: TextStyle(color: Wb.dim, fontSize: 11.5))
           else
             for (final m in _legacy!)
               ListTile(
@@ -1803,7 +1861,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: Wb.text, fontSize: 12, fontFamily: 'monospace')),
-                subtitle: Text('${(m['bytes'] ?? 0)} 字节 · ${m['scope'] ?? ''}',
+                subtitle: Text(tr.fileByteCount(((m['bytes'] ?? 0)).toString(), (m['scope'] ?? '').toString()),
                     style: TextStyle(color: Wb.dim, fontSize: 10.5)),
                 trailing: IconButton(
                   icon: Icon(Icons.delete_outline, size: 17, color: Wb.dim),
@@ -1817,7 +1875,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
   }
 
   Future<void> _legacyCreate() async {
-    final name = TextEditingController(text: '新记忆.md');
+    final name = TextEditingController(text: tr.newMemoryFileName);
     final proj = (_legacy ?? const <Map<String, dynamic>>[])
         .map((e) => (e['scope'] ?? '').toString())
         .firstWhere((s) => s.startsWith('project/'), orElse: () => '');
@@ -1827,14 +1885,14 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           backgroundColor: Wb.surface,
-          title: Text('新建记忆文件', style: TextStyle(color: Wb.text, fontSize: 14)),
+          title: Text(tr.newMemoryFile, style: TextStyle(color: Wb.text, fontSize: 14)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: name,
                 style: TextStyle(color: Wb.text, fontSize: 13),
-                decoration: const InputDecoration(hintText: '文件名，必须以 .md 结尾'),
+                decoration: InputDecoration(hintText: tr.markdownNameHint),
               ),
               if (proj.isNotEmpty)
                 CheckboxListTile(
@@ -1843,14 +1901,14 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
                   value: useProject,
                   activeColor: Wb.accent,
                   onChanged: (v) => setLocal(() => useProject = v == true),
-                  title: Text('放进已有项目目录（$proj）', style: TextStyle(color: Wb.text, fontSize: 12)),
-                  subtitle: Text('不勾写进全局目录', style: TextStyle(color: Wb.dim, fontSize: 10.5)),
+                  title: Text(tr.saveInProjectFolder(proj.toString()), style: TextStyle(color: Wb.text, fontSize: 12)),
+                  subtitle: Text(tr.globalFolderHint, style: TextStyle(color: Wb.dim, fontSize: 10.5)),
                 ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('创建')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr.cancel)),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr.createAction)),
           ],
         ),
       ),
@@ -1859,16 +1917,16 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
     var n = name.text.trim();
     if (!n.endsWith('.md')) n = '$n.md';
     if (n.contains('/') || n.contains('..')) {
-      _toast('文件名不能带 / 或 ..');
+      _toast(tr.invalidFileName);
       return;
     }
     final f = useProject && proj.isNotEmpty ? '$proj/$n' : 'global/$n';
     try {
       await widget.rest.saveMemory(f, '# $n\n\n');
       await _loadLegacy();
-      _toast('已创建 $f');
+      _toast(tr.fileCreated(f.toString()));
     } catch (e) {
-      _toast('创建失败：$e');
+      _toast(tr.creationFailed(e.toString()));
     }
   }
 
@@ -1877,13 +1935,13 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Wb.surface,
-        title: Text('删除记忆文件', style: TextStyle(color: Wb.text, fontSize: 14)),
-        content: Text('删除 $name？不能恢复。', style: TextStyle(color: Wb.dim, fontSize: 12.5)),
+        title: Text(tr.deleteMemoryFile, style: TextStyle(color: Wb.text, fontSize: 14)),
+        content: Text(tr.deleteFileConfirm(name.toString()), style: TextStyle(color: Wb.dim, fontSize: 12.5)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr.cancel)),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('删除', style: TextStyle(color: Wb.err)),
+            child: Text(tr.delete, style: TextStyle(color: Wb.err)),
           ),
         ],
       ),
@@ -1892,9 +1950,9 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
     try {
       await widget.rest.deleteMemory(f);
       await _loadLegacy();
-      _toast('已删除');
+      _toast(tr.deleted);
     } catch (e) {
-      _toast('删除失败：$e');
+      _toast(tr.deleteFailedDetails(e.toString()));
     }
   }
 
@@ -1922,7 +1980,7 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
               if (!loaded)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 6),
-                  child: Text('读取失败，已禁止保存以免把原文件写空：$loadErr',
+                  child: Text(tr.readFailedNoSave(loadErr.toString()),
                       style: TextStyle(color: Wb.err, fontSize: 11.5)),
                 ),
               Expanded(
@@ -1939,22 +1997,22 @@ class _MemoryCenterPanelState extends State<MemoryCenterPanel> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
           TextButton(
             onPressed: loaded
                 ? () async {
                     try {
                       await widget.rest.saveMemory(f, ctl.text, overwrite: true);
                       if (ctx.mounted) Navigator.pop(ctx);
-                      _toast('已保存');
+                      _toast(tr.saved);
                       await _loadLegacy();
                     } catch (e) {
                       if (ctx.mounted) Navigator.pop(ctx);
-                      _toast('保存失败：$e');
+                      _toast(tr.saveFailedDetails(e.toString()));
                     }
                   }
                 : null,
-            child: const Text('保存'),
+            child: Text(tr.save),
           ),
         ],
       ),

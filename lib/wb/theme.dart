@@ -1,25 +1,35 @@
 import 'package:flutter/material.dart';
 
+import 'language.dart';
+
 /// 六套主题色（照 dsh-go 的取法：雾蓝 / 黛青 / 暮紫 / 松石 / 琥珀 / 石墨）。
 ///
 /// 每套只定义"强调色"，明暗两种底各一版：深色底上要亮一点才跳得出来，
 /// 浅色底上要压深一点才够对比 —— 同一个值两头用必然有一头糊。
 class WbAccent {
-  const WbAccent(this.id, this.name, this.dark, this.light);
+  const WbAccent(this.id, this.dark, this.light);
 
   final String id;
-  final String name;
+  String get name => switch (id) {
+    'mist' => tr.mistBlue,
+    'daiqing' => tr.indigo,
+    'violet' => tr.duskPurple,
+    'turquoise' => tr.turquoise,
+    'amber' => tr.amber,
+    'graphite' => tr.graphite,
+    _ => id,
+  };
   final Color dark;
   final Color light;
 }
 
 const List<WbAccent> wbAccents = [
-  WbAccent('mist', '雾蓝', Color(0xFF4C8DFF), Color(0xFF2C6BE0)),
-  WbAccent('daiqing', '黛青', Color(0xFF3E9BB5), Color(0xFF1B7C93)),
-  WbAccent('violet', '暮紫', Color(0xFFA78BFA), Color(0xFF7A55D6)),
-  WbAccent('turquoise', '松石', Color(0xFF2DD4A7), Color(0xFF0E9877)),
-  WbAccent('amber', '琥珀', Color(0xFFF0A742), Color(0xFFB0740F)),
-  WbAccent('graphite', '石墨', Color(0xFFA3AEBC), Color(0xFF4A5664)),
+  WbAccent('mist', Color(0xFF4C8DFF), Color(0xFF2C6BE0)),
+  WbAccent('daiqing', Color(0xFF3E9BB5), Color(0xFF1B7C93)),
+  WbAccent('violet', Color(0xFFA78BFA), Color(0xFF7A55D6)),
+  WbAccent('turquoise', Color(0xFF2DD4A7), Color(0xFF0E9877)),
+  WbAccent('amber', Color(0xFFF0A742), Color(0xFFB0740F)),
+  WbAccent('graphite', Color(0xFFA3AEBC), Color(0xFF4A5664)),
 ];
 
 WbAccent wbAccentOf(String id) =>

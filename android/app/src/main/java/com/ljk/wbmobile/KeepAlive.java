@@ -29,6 +29,7 @@ public class KeepAlive extends Service {
     private static KeepAlive service;
     private static Snapshot task;
     private static boolean chatVisible;
+    private android.content.res.Resources words;
     private NotificationManager notifications;
     private Handler handler;
     private boolean refreshScheduled;
@@ -82,15 +83,49 @@ public class KeepAlive extends Service {
         super.onCreate();
         handler = new Handler(getMainLooper());
         notifications = getSystemService(NotificationManager.class);
-        NotificationChannel channel = new NotificationChannel(CH, "后台运行和任务进度", NotificationManager.IMPORTANCE_LOW);
-        channel.setShowBadge(false);
-        channel.setSound(null, null);
-        notifications.createNotificationChannel(channel);
-        notifications.createNotificationChannel(new NotificationChannel(ALERT, "授权和提问", NotificationManager.IMPORTANCE_HIGH));
-        notifications.createNotificationChannel(new NotificationChannel(RESULT, "任务结果", NotificationManager.IMPORTANCE_DEFAULT));
+        updateLanguage();
         startForeground(NID, build());
         service = this;
         remind(task);
+    }
+
+    static void languageChanged() {
+        if (service == null) return;
+        service.updateLanguage();
+        service.refreshProgress();
+        if (task != null && task.stage.waiting()) service.remind(task);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        if (words != null && !words.getConfiguration().getLocales().equals(
+                UiLanguage.resources(this).getConfiguration().getLocales())) languageChanged();
+    }
+
+    private void updateLanguage() {
+        words = UiLanguage.resources(this);
+        NotificationChannel channel = new NotificationChannel(CH, ui(R.string.channel_progress), NotificationManager.IMPORTANCE_LOW);
+        channel.setShowBadge(false);
+        channel.setSound(null, null);
+        notifications.createNotificationChannel(channel);
+        notifications.createNotificationChannel(new NotificationChannel(ALERT, ui(R.string.channel_attention), NotificationManager.IMPORTANCE_HIGH));
+        notifications.createNotificationChannel(new NotificationChannel(RESULT, ui(R.string.channel_result), NotificationManager.IMPORTANCE_DEFAULT));
+    }
+
+    private String stageName(Stage stage) {
+        return words.getString(switch (stage) {
+            case STARTING -> R.string.stage_starting;
+            case THINKING -> R.string.stage_thinking;
+            case REPLYING -> R.string.stage_replying;
+            case TOOL -> R.string.stage_tool;
+            case PERMISSION -> R.string.stage_permission;
+            case QUESTION -> R.string.stage_question;
+            case STOPPING -> R.string.stage_stopping;
+            case DONE -> R.string.stage_done;
+            case FAILED -> R.string.stage_failed;
+            case STOPPED -> R.string.stage_stopped;
+        });
     }
 
     @Override
@@ -142,14 +177,14 @@ public class KeepAlive extends Service {
                 .setGroup("wb_keepalive");
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         if (task == null) {
-            return b.setGroupSummary(true).setShowWhen(false).setContentTitle("WorkBuddy 在后台运行")
-                    .setContentText("引擎保持连接，点击返回对话").build();
+            return b.setGroupSummary(true).setShowWhen(false).setContentTitle(ui(R.string.service_title))
+                    .setContentText(ui(R.string.service_hint)).build();
         }
         Stage stage = task.stage;
-        String detail = stage.waiting() ? "点击返回对话处理" : "点击查看进度";
-        if (!stage.waiting() && task.contextPercent >= 70) detail = "上下文已用 " + task.contextPercent + "%";
-        if (task.steps > 0) detail = "已调用工具 " + task.steps + " 次 · " + detail;
-        b.setContentTitle(stage.label).setContentText(detail).setWhen(task.started)
+        String detail = stage.waiting() ? ui(R.string.show_request) : ui(R.string.show_progress);
+        if (!stage.waiting() && task.contextPercent >= 70) detail = ui(R.string.context_used, task.contextPercent);
+        if (task.steps > 0) detail = ui(R.string.tools_used, task.steps, detail);
+        b.setContentTitle(stageName(stage)).setContentText(detail).setWhen(task.started)
                 .setShowWhen(true).setUsesChronometer(true);
         if (!stage.waiting()) b.setProgress(0, 0, true);
         if (stage != Stage.STOPPING) {
@@ -158,7 +193,7 @@ public class KeepAlive extends Service {
                     .setData(Uri.fromParts("wb-stop", task.actionId, null));
             PendingIntent action = PendingIntent.getService(this, 0, stop, PendingIntent.FLAG_IMMUTABLE);
             Notification.Action.Builder button = new Notification.Action.Builder(
-                    Icon.createWithResource(this, android.R.drawable.ic_delete), "停止本轮", action);
+                    Icon.createWithResource(this, android.R.drawable.ic_delete), ui(R.string.stop_turn), action);
             if (Build.VERSION.SDK_INT >= 31) button.setAuthenticationRequired(true);
             b.addAction(button.build());
         }
@@ -171,17 +206,21 @@ public class KeepAlive extends Service {
         try {
             notifications.cancel(REMINDER);
             if (stage == null || !stage.remind(chatVisible) || !notifications.areNotificationsEnabled()) return;
-            String detail = stage.waiting() ? "点击返回对话处理" : "点击查看本轮结果";
+            String detail = stage.waiting() ? ui(R.string.show_request) : ui(R.string.show_result);
             if (!stage.waiting() && state.contextPercent >= 70) {
-                detail = "上下文已用 " + state.contextPercent + "% · " + detail;
+                detail = ui(R.string.context_used, state.contextPercent) + " · " + detail;
             }
             Notification.Builder notice = base(stage.waiting() ? ALERT : RESULT)
-                    .setContentTitle(stage.label)
+                    .setContentTitle(stageName(stage))
                     .setContentText(detail)
                     .setGroup("wb_reminder").setAutoCancel(true);
             notifications.notify(REMINDER, notice.build());
         } catch (RuntimeException e) {
             Log.w("KeepAlive", "任务提醒不可用：" + e.getClass().getSimpleName());
         }
+    }
+
+    private String ui(int id, Object... args) {
+        return words.getString(id, args);
     }
 }

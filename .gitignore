@@ -50,3 +50,6 @@ app.*.map.json
 *.keystore
 key.properties
 android/local.properties
+
+# Flutter gen-l10n creates these from lib/l10n/app_*.arb.
+/lib/l10n/generated/

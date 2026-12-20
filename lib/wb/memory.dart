@@ -2,6 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import 'language.dart';
+import 'native_messages.dart';
+
 /// 智能记忆的 Dart 门面：MethodChannel 转发 + 纯状态机。
 ///
 /// 所有真正的存储、检索、预算裁剪都在 Android 原生（MemoryStore / MemoryRanking），
@@ -16,9 +19,10 @@ class MemApi {
       'op': op,
       'args': jsonEncode(args ?? const <String, dynamic>{}),
     });
-    if (raw == null || raw.isEmpty) throw const FormatException('记忆服务无响应');
+    if (raw == null || raw.isEmpty) throw FormatException(tr.memoryOffline);
     final j = jsonDecode(raw);
-    if (j is! Map) throw const FormatException('记忆服务响应异常');
+    if (j is! Map) throw FormatException(tr.memoryInvalid);
+    if (j['error'] is String) j['error'] = nativeMessage(j['error'] as String);
     return Map<String, dynamic>.from(j);
   }
 
@@ -36,6 +40,7 @@ class MemApi {
     String lastQuery = '',
     String experienceId = '',
     List<String> excluded = const [],
+    List<String> repeat = const [],
   }) =>
       call('preview', {
         'owner': owner,
@@ -45,6 +50,7 @@ class MemApi {
       'lastQuery': lastQuery,
       'experienceId': experienceId,
       'excluded': excluded,
+        if (repeat.isNotEmpty) 'repeat': repeat,
       });
 
   static Future<Map<String, dynamic>> commit({
@@ -83,7 +89,7 @@ class MemApi {
   static Future<Map<String, String>> projects(String owner) async {
     final result = await call('projects', {'owner': owner});
     final items = result['items'];
-    if (items is! List) throw const FormatException('项目列表响应异常');
+    if (items is! List) throw FormatException(tr.projectsInvalid);
     final names = <String, String>{};
     for (final p in items.whereType<Map>()) {
       final id = (p['id'] ?? '').toString();
@@ -165,6 +171,7 @@ class MemApi {
     required String sessionId,
     required String projectId,
     required String text,
+    String turnId = '',
     List<String> recent = const [],
     Map<String, dynamic>? prevTurn,
   }) =>
@@ -173,6 +180,7 @@ class MemApi {
         'sessionId': sessionId,
         'projectId': projectId,
         'text': text,
+        if (turnId.isNotEmpty) 'turnId': turnId,
         'recent': recent,
         if (prevTurn != null) 'prevTurn': prevTurn,
       });
@@ -202,6 +210,8 @@ class MemPick {
     required this.tokens,
     required this.score,
     required this.reasons,
+    this.repeated = false,
+    this.requiredTokens = 0,
   });
 
   final String id;
@@ -214,6 +224,9 @@ class MemPick {
   final int tokens;
   final double score;
   final List<String> reasons;
+  final bool repeated;
+  final int requiredTokens;
+  int get repeatCost => requiredTokens > 0 ? requiredTokens : tokens;
 
   factory MemPick.fromJson(Map j) => MemPick(
         id: (j['id'] ?? '').toString(),
@@ -225,6 +238,8 @@ class MemPick {
         summary: (j['summary'] ?? '').toString(),
         tokens: (j['tokens'] as num?)?.toInt() ?? 0,
         score: (j['score'] as num?)?.toDouble() ?? 0,
+        repeated: j['repeated'] == true,
+        requiredTokens: (j['requiredTokens'] as num?)?.toInt() ?? 0,
         reasons: ((j['reasons'] as List?) ?? const []).map((e) => e.toString()).toList(),
       );
 }
@@ -237,6 +252,9 @@ class MemSelection {
     required this.ownerId,
     required this.projectId,
     required this.items,
+    this.previous = const [],
+    this.budgetLimited = false,
+    this.eligible = false,
     required this.totalTokens,
     required this.block,
     required this.remaining,
@@ -248,12 +266,16 @@ class MemSelection {
   final String ownerId;
   final String projectId;
   final List<MemPick> items;
+  final List<MemPick> previous;
+  final bool budgetLimited;
+  final bool eligible;
   final int totalTokens;
   final String block;
   final int remaining;
   final int gen;
 
   bool get isEmpty => items.isEmpty || block.isEmpty;
+  bool get canRepeat => previous.any((it) => it.repeatCost <= remaining);
 
   bool stillValid({
     required int inputVersion,
@@ -272,6 +294,9 @@ class MemSelection {
         ownerId: ownerId,
         projectId: projectId,
         items: items.where((e) => e.id != id).toList(),
+        previous: previous,
+        budgetLimited: budgetLimited,
+        eligible: eligible,
         totalTokens: 0, // 总量还包含包装和说明，等原生重新估算。
         block: '', // 旧块包含已移除的内容，等原生重新组装。
         remaining: remaining,
@@ -295,6 +320,12 @@ class MemSelection {
       ownerId: ownerId,
       projectId: projectId,
       items: list,
+      eligible: j['eligible'] == true,
+      previous: ((j['previous'] as List?) ?? const [])
+          .whereType<Map>().map((e) => MemPick.fromJson(e)).toList(),
+      budgetLimited: (j['eligible'] == true && j['remaining'] == 0) ||
+          ((j['dropped'] as List?) ?? const [])
+          .whereType<Map>().any((e) => e['why'].toString().contains('预算')),
       totalTokens: (j['totalTokens'] as num?)?.toInt() ?? 0,
       block: (j['block'] ?? '').toString(),
       remaining: (j['remaining'] as num?)?.toInt() ?? 0,
@@ -314,10 +345,21 @@ class MemDraft {
   String? ownerId;
   String projectId = '';
   final Set<String> excluded = <String>{};
+  final Set<String> repeat = <String>{};
+
+  // 只有用户从当前预览中明确选中的条目，才允许在本轮再次追加。
+  void repeatItem(String id) {
+    if (skipTurn || selection?.previous.any((e) => e.id == id) != true) return;
+    repeat.add(id);
+    inputVersion++;
+    selection = null;
+  }
+
   bool skipTurn = false;
   MemSelection? selection;
 
   void inputChanged() {
+    repeat.clear();
     inputVersion++;
     selection = null;
   }
@@ -328,6 +370,7 @@ class MemDraft {
     this.ownerId = ownerId;
     this.projectId = projectId;
     excluded.clear();
+    repeat.clear();
     skipTurn = false;
     selection = null;
     inputVersion++;
@@ -337,6 +380,7 @@ class MemDraft {
   void projectChanged(String projectId) {
     this.projectId = projectId;
     excluded.clear();
+    repeat.clear();
     selection = null;
     inputVersion++;
   }
@@ -359,6 +403,7 @@ class MemDraft {
   /// 移除单条（本次草稿内有效；再次刷新会带着 excluded 去重算）。
   void removeItem(String id) {
     if (!excluded.add(id)) return;
+    repeat.remove(id);
     inputVersion++;
     final cur = selection;
     if (cur != null) selection = cur.without(id);
@@ -368,6 +413,7 @@ class MemDraft {
   void skipThisTurn() {
     inputVersion++;
     skipTurn = true;
+    repeat.clear();
     selection = null;
   }
 

@@ -209,7 +209,8 @@ final class Engine {
                     return null;
                 }
                 context.getSharedPreferences("wb_ui", 0).edit()
-                        .putString("memory.active", useMemory ? "1" : "0").apply();
+                        .putString("memory.active", useMemory ? "1" : "0")
+                        .putString("memory.prompt", useMemory ? "79" : "").apply();
                 return password;
             } catch (Exception e) {
                 lastError = "启动失败：" + e;
@@ -282,7 +283,8 @@ final class Engine {
         sb.append(buildPrivBin(file, file2, LocalServer.currentPort()));
         sb.append("cd /sdcard 2>/dev/null || cd /\n");
         sb.append("NOHUP=nohup; command -v nohup >/dev/null 2>&1 || NOHUP=\n");
-        sb.append("$NOHUP '").append(file2.getAbsolutePath()).append("' ").append("'").append(file3.getAbsolutePath()).append("' ").append("--serve --host 127.0.0.1 --port ").append(PORT).append(" --auth password >/dev/null 2>&1 &\n");
+        sb.append("$NOHUP '").append(file2.getAbsolutePath()).append("' ").append("'").append(file3.getAbsolutePath()).append("' ").append("--serve --host 127.0.0.1 --port ").append(PORT).append(" --auth password")
+                .append(MemoryMcp.launchArgs(useMemory)).append(" >/dev/null 2>&1 &\n");
         sb.append("pid=$!\n");
         sb.append("sleep 1\n");
         sb.append("if kill -0 $pid 2>/dev/null; then\n");

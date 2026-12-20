@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'language.dart';
+import 'native_messages.dart';
+
 /// 本地服务的 REST 封装（会话、技能、记忆、无线调试、虚拟屏、附件）。
 ///
 /// 这些都走 127.0.0.1 的 LocalServer，不经过引擎；路径与 1.5.x 的 app.js 完全一致，
@@ -33,7 +36,7 @@ class WbRest {
     String? contentType,
   }) async {
     final uri = Uri.parse('$base$path');
-    if (uri.origin != base) throw ArgumentError('无效的网关路径');
+    if (uri.origin != base) throw ArgumentError(tr.invalidGatewayPath);
     final req = await _client.openUrl(method, uri);
     req.followRedirects = false;
     final privileged = uri.path == '/_adb/shell' || uri.path == '/_exec';
@@ -68,18 +71,26 @@ class WbRest {
     }
   }
 
+  dynamic _decode(String path, String text) {
+    final value = text.isEmpty ? null : jsonDecode(text);
+    if (path.startsWith('/_') && value is Map && value['error'] is String) {
+      value['error'] = nativeMessage(value['error'] as String);
+    }
+    return value;
+  }
+
   Future<dynamic> getJson(String path) async {
     final r = await _send('GET', path);
     final t = await _text(r);
-    if (r.statusCode != 200) throw WbRestError('HTTP ${r.statusCode}：$t');
-    return t.isEmpty ? null : jsonDecode(t);
+    if (r.statusCode != 200) throw WbRestError('HTTP ${r.statusCode}${tr.labelSeparator}${nativeMessage(t)}');
+    return _decode(path, t);
   }
 
   Future<dynamic> postJson(String path, [Object? body]) async {
     final r = await _send('POST', path, json: body ?? const {});
     final t = await _text(r);
-    if (r.statusCode != 200) throw WbRestError('HTTP ${r.statusCode}：$t');
-    return t.isEmpty ? null : jsonDecode(t);
+    if (r.statusCode != 200) throw WbRestError('HTTP ${r.statusCode}${tr.labelSeparator}${nativeMessage(t)}');
+    return _decode(path, t);
   }
 
   // ------------------------------------------------------------ 账号
@@ -135,7 +146,7 @@ class WbRest {
         '/api/v1/sessions/${Uri.encodeComponent(id)}?cwd=${Uri.encodeComponent('/sdcard')}');
     final t = await _text(r);
     if (r.statusCode < 200 || r.statusCode >= 300) {
-      throw WbRestError('HTTP ${r.statusCode}：$t');
+      throw WbRestError('HTTP ${r.statusCode}${tr.labelSeparator}${nativeMessage(t)}');
     }
   }
 
@@ -171,7 +182,7 @@ class WbRest {
     final r = await _send('POST', '/api/v1/plugins/uninstall', json: {'plugin': id});
     final t = await _text(r);
     if (r.statusCode != 200 && r.statusCode != 204) {
-      throw WbRestError('HTTP ${r.statusCode}：$t');
+      throw WbRestError('HTTP ${r.statusCode}${tr.labelSeparator}${nativeMessage(t)}');
     }
   }
 
@@ -193,20 +204,20 @@ class WbRest {
   Future<String> memoryText(String f) async {
     final r = await _send('GET', '/_memory?f=${Uri.encodeComponent(f)}');
     final t = await _text(r);
-    if (r.statusCode != 200) throw WbRestError('HTTP ${r.statusCode}：$t');
+    if (r.statusCode != 200) throw WbRestError('HTTP ${r.statusCode}${tr.labelSeparator}${nativeMessage(t)}');
     return t;
   }
 
   Future<void> deleteMemory(String f) async {
     final r = await _send('DELETE', '/_memory?f=${Uri.encodeComponent(f)}');
     final t = await _text(r);
-    if (r.statusCode != 200) throw WbRestError('HTTP ${r.statusCode}：$t');
+    if (r.statusCode != 200) throw WbRestError('HTTP ${r.statusCode}${tr.labelSeparator}${nativeMessage(t)}');
     // 旧服务端删除失败时曾返回 HTTP 200 + {"ok":false}，这里必须看业务结果
     if (t.trim().isNotEmpty) {
       try {
         final j = jsonDecode(t);
         if (j is Map && j['ok'] == false) {
-          throw WbRestError((j['error'] ?? '删除失败').toString());
+          throw WbRestError((j['error'] ?? tr.deleteFailed).toString());
         }
       } catch (e) {
         if (e is WbRestError) rethrow;
@@ -218,14 +229,14 @@ class WbRest {
     final r = await _send('POST', '/_memory?f=${Uri.encodeComponent(f)}${overwrite ? '&overwrite=1' : ''}', text: text);
     final t = await _text(r);
     if (r.statusCode != 200) {
-      if (r.statusCode == 409) throw WbRestError('同名文件已存在，需要确认覆盖');
-      throw WbRestError('HTTP ${r.statusCode}：$t');
+      if (r.statusCode == 409) throw WbRestError(tr.confirmOverwrite);
+      throw WbRestError('HTTP ${r.statusCode}${tr.labelSeparator}${nativeMessage(t)}');
     }
     if (t.trim().isNotEmpty) {
       try {
         final j = jsonDecode(t);
         if (j is Map && j['ok'] == false) {
-          throw WbRestError((j['error'] ?? '保存失败').toString());
+          throw WbRestError((j['error'] ?? tr.saveFailed).toString());
         }
       } catch (e) {
         if (e is WbRestError) rethrow;
@@ -335,7 +346,7 @@ class WbRest {
   Future<void> _vscreenInput(String path) async {
     final result = await postJson(path);
     if (result is Map && result['ok'] == false) {
-      throw WbRestError((result['error'] ?? '虚拟屏操作失败').toString());
+      throw WbRestError((result['error'] ?? tr.virtualDisplayFailed).toString());
     }
   }
 
@@ -422,7 +433,7 @@ class WbRest {
     if (uri == null || uri.host != '127.0.0.1' || uri.scheme != 'http' ||
         params == null || params['code']?.length != 1 ||
         params['state']?.length != 1 || params.containsKey('error')) {
-      throw const FormatException('请粘贴带 code 和 state 的完整本机回调链接');
+      throw FormatException(tr.pasteFullCallback);
     }
     final j = await postJson('/_connectors/oauth/manual', {
       'code': params['code']!.single,
@@ -461,7 +472,7 @@ class WbRest {
   Future<Map<String, dynamic>> upload(String name, Uint8List bytes) async {
     final r = await _send('POST', '/_attach?name=${Uri.encodeComponent(name)}', bytes: bytes);
     final t = await _text(r);
-    if (r.statusCode != 200) throw WbRestError('上传失败 HTTP ${r.statusCode}：$t');
+    if (r.statusCode != 200) throw WbRestError(tr.uploadHttpFailure(r.statusCode.toString(), t.toString()));
     final j = jsonDecode(t);
     return j is Map ? Map<String, dynamic>.from(j) : <String, dynamic>{};
   }
@@ -471,5 +482,5 @@ class WbRestError implements Exception {
   WbRestError(this.message);
   final String message;
   @override
-  String toString() => message;
+  String toString() => nativeMessage(message);
 }

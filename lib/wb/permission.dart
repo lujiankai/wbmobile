@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import 'language.dart';
 import 'theme.dart';
 
 /// ACP 的 kind 表示含义，optionId 只用于原样回传，二者不一定相同。
@@ -19,34 +20,26 @@ class PermissionChoice {
       final id = option['optionId'];
       if (id is! String || id.isEmpty || !ids.add(id)) continue;
       final kind = (option['kind'] ?? id).toString();
-      choices.add(
-        PermissionChoice(id, kind, (option['name'] ?? '').toString()),
-      );
+      choices.add(PermissionChoice(id, kind, (option['name'] ?? '').toString()));
     }
     return choices;
   }
 
   String get label => switch (kind) {
-    'allow_once' || 'allow' => '允许一次',
-    'reject_once' || 'deny' || 'reject' => '拒绝',
-    'allow_always' || 'allowAll' => '始终允许',
-    'reject_always' => '始终拒绝',
-    'rejectAndExitPlan' => '拒绝并退出计划',
+    'allow_once' || 'allow' => tr.allowOnce,
+    'reject_once' || 'deny' || 'reject' => tr.deny,
+    'allow_always' || 'allowAll' => tr.allowAlways,
+    'reject_always' => tr.denyAlways,
+    'rejectAndExitPlan' => tr.denyExitPlan,
     _ => name.isNotEmpty ? name : id,
   };
 
   bool get once => kind == 'allow_once' || kind == 'allow';
-  bool get lasting =>
-      kind == 'allow_always' || kind == 'allowAll' || kind == 'reject_always';
+  bool get lasting => kind == 'allow_always' || kind == 'allowAll' || kind == 'reject_always';
 }
 
 class ToolPermissionSheet extends StatefulWidget {
-  const ToolPermissionSheet({
-    super.key,
-    required this.title,
-    required this.details,
-    required this.choices,
-  });
+  const ToolPermissionSheet({super.key, required this.title, required this.details, required this.choices});
 
   final String title;
   final Object? details;
@@ -81,12 +74,10 @@ class _ToolPermissionSheetState extends State<ToolPermissionSheet> {
               children: [
                 Icon(Icons.shield_outlined, size: 19, color: Wb.warn),
                 const SizedBox(width: 8),
-                Text(
-                  '需要授权',
-                  style: TextStyle(
-                    color: Wb.text,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
+                Expanded(
+                  child: Text(
+                    tr.needsPermission,
+                    style: TextStyle(color: Wb.text, fontSize: 16, fontWeight: FontWeight.w600),
                   ),
                 ),
               ],
@@ -96,43 +87,29 @@ class _ToolPermissionSheetState extends State<ToolPermissionSheet> {
             if (input.isNotEmpty) ...[
               const SizedBox(height: 10),
               Container(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(context).height * .32,
-                ),
+                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .32),
                 padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Wb.surface,
-                  borderRadius: BorderRadius.circular(8),
-                ),
+                decoration: BoxDecoration(color: Wb.surface, borderRadius: BorderRadius.circular(8)),
                 child: SingleChildScrollView(
-                  child: SelectableText(
-                    input,
-                    style: TextStyle(color: Wb.dim, fontSize: 12, height: 1.45),
-                  ),
+                  child: SelectableText(input, style: TextStyle(color: Wb.dim, fontSize: 12, height: 1.45)),
                 ),
               ),
             ],
             const SizedBox(height: 12),
             if (confirm != null) ...[
               Text(
-                '确认「${confirm.label}」？引擎可能记住这次选择，后续同类操作将不再询问。',
+                tr.confirmPermission(confirm.label.toString()),
                 style: TextStyle(color: Wb.warn, fontSize: 13),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, confirm.id),
-                child: Text('确认${confirm.label}'),
+                child: Text(tr.confirmAction(confirm.label.toString())),
               ),
-              TextButton(
-                onPressed: () => setState(() => _confirm = null),
-                child: const Text('返回'),
-              ),
+              TextButton(onPressed: () => setState(() => _confirm = null), child: Text(tr.back)),
             ] else ...[
               for (final option in options)
                 if (option.once)
-                  FilledButton(
-                    onPressed: () => Navigator.pop(context, option.id),
-                    child: Text(option.label),
-                  )
+                  FilledButton(onPressed: () => Navigator.pop(context, option.id), child: Text(option.label))
                 else
                   OutlinedButton(
                     onPressed: () {
@@ -144,13 +121,8 @@ class _ToolPermissionSheetState extends State<ToolPermissionSheet> {
                     },
                     child: Text(option.label),
                   ),
-              if (!options.any(
-                (o) => o.kind == 'deny' || o.kind == 'reject_once',
-              ))
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('取消操作'),
-                ),
+              if (!options.any((o) => o.kind == 'deny' || o.kind == 'reject_once'))
+                TextButton(onPressed: () => Navigator.pop(context), child: Text(tr.cancelAction)),
             ],
           ],
         ),

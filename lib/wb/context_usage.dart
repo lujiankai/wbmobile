@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'acp.dart';
+import 'language.dart';
 import 'theme.dart';
 
 /// Each update is a snapshot. A cost-only 0/0 event has no context information.
@@ -135,7 +136,7 @@ class ContextNotice extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Text(
-                    '上下文已用 $percent%',
+                    tr.contextUsed(percent.toString()),
                     style: TextStyle(color: color, fontSize: 12),
                   ),
                 ),
@@ -145,12 +146,12 @@ class ContextNotice extends StatelessWidget {
                       TextButton(
                         style: actionStyle,
                         onPressed: onCompact,
-                        child: const Text('压缩上下文'),
+                        child: Text(tr.compact),
                       ),
                       TextButton(
                         style: actionStyle,
                         onPressed: onNew,
-                        child: const Text('新建对话'),
+                        child: Text(tr.newChat),
                       ),
                     ],
                   ),
@@ -158,7 +159,7 @@ class ContextNotice extends StatelessWidget {
             ),
           ),
           IconButton(
-            tooltip: '收起上下文提醒',
+            tooltip: tr.dismissContext,
             onPressed: onDismiss,
             constraints: const BoxConstraints.tightFor(width: 40, height: 40),
             icon: Icon(Icons.close, size: 16, color: Wb.dim),

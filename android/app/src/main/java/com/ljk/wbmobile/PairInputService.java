@@ -53,9 +53,9 @@ public class PairInputService extends Service {
         super.onCreate();
         try {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-            if (nm != null && Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH) == null) {
-                NotificationChannel ch = new NotificationChannel(CH, "无线调试配对", 4);
-                ch.setDescription("在通知栏直接输入无线调试的 6 位配对码");
+            if (nm != null && Build.VERSION.SDK_INT >= 26) {
+                NotificationChannel ch = new NotificationChannel(CH, ui(R.string.pair_channel), 4);
+                ch.setDescription(ui(R.string.pair_description));
                 ch.setSound(null, null);
                 ch.setShowBadge(false);
                 ch.setAllowBubbles(false);
@@ -86,7 +86,7 @@ public class PairInputService extends Service {
                     AdbDaemon d = AdbDaemon.get(getApplicationContext());
                     d.discover(5000L);
                     port = d.pairingPort();
-                    if (port <= 0) err = "没发现配对端口：先把系统那个「使用配对码配对设备」弹窗打开，再点一次按钮";
+                    if (port <= 0) err = ui(R.string.pair_no_port);
                 } catch (Throwable th) {
                     err = String.valueOf(th);
                 }
@@ -109,14 +109,14 @@ public class PairInputService extends Service {
             if (!code.matches("\\d{6}")) {
                 try {
                     startForeground(NID, inputNotification(port,
-                            "要 6 位数字，刚才收到的是「" + (code.isEmpty() ? "空" : code) + "」，再输一次"));
+                            ui(R.string.pair_wrong_code)));
                 } catch (Throwable ignored) {
                 }
                 return START_NOT_STICKY;
             }
 
             try {
-                startForeground(NID, busyNotification(code));
+                startForeground(NID, busyNotification());
             } catch (Throwable ignored) {
             }
 
@@ -129,7 +129,7 @@ public class PairInputService extends Service {
                 }
                 boolean ok = r != null && r.contains("\"ok\":true");
                 GwLog.i("pair svc pair result ok=" + ok);
-                resultNotification(ok, ok ? "无线调试已就绪，可以回 App 用命令通道了" : extractError(r));
+                resultNotification(ok, ok ? ui(R.string.pair_ready) : extractError(r));
                 // 通知留在栏里给用户看结果，服务自己退
                 stopForeground(false);
                 stopSelf();
@@ -152,6 +152,7 @@ public class PairInputService extends Service {
                 ? new Notification.Builder(this, CH)
                 : new Notification.Builder(this);
         return b.setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setColor(0xff1a73e8)
                 .setPriority(Notification.PRIORITY_HIGH)
                 .setCategory(Notification.CATEGORY_STATUS)
@@ -167,8 +168,8 @@ public class PairInputService extends Service {
 
     private Notification waitingNotification() {
         return base()
-                .setContentTitle("无线调试 · 正在发现配对端口")
-                .setContentText("约 5 秒，请保持「使用配对码配对设备」弹窗开着")
+                .setContentTitle(ui(R.string.pair_wait))
+                .setContentText(ui(R.string.pair_keep_open))
                 .build();
     }
 
@@ -184,12 +185,12 @@ public class PairInputService extends Service {
         PendingIntent pi = PendingIntent.getForegroundService(this, 1, reply, piFlags);
 
         RemoteInput ri = new RemoteInput.Builder(KEY_CODE)
-                .setLabel("6 位配对码")
+                .setLabel(ui(R.string.pair_code))
                 .setAllowFreeFormInput(true)
                 .build();
 
         Icon ic = Icon.createWithResource(this, getApplicationInfo().icon);
-        Notification.Action act = new Notification.Action.Builder(ic, "配对", pi)
+        Notification.Action act = new Notification.Action.Builder(ic, ui(R.string.pair_action), pi)
                 .addRemoteInput(ri)
                 .build();
 
@@ -201,26 +202,24 @@ public class PairInputService extends Service {
 
         String tip = err == null || err.isEmpty()
                 ? (port > 0
-                    ? "端口 " + port + " 已发现 · 在下面的输入框敲 6 位码，发送后自动配对并连接"
-                    : "在下面的输入框敲 6 位配对码")
+                    ? ui(R.string.pair_found, port)
+                    : ui(R.string.pair_enter))
                 : err;
 
         return base()
-                .setContentTitle("无线调试 · 输入配对码")
+                .setContentTitle(ui(R.string.pair_title))
                 .setContentText(tip)
                 .setStyle(new Notification.BigTextStyle().bigText(tip
-                        + "\n\n配对、发现、连接全自动，不用切回 App。"))
+                        + "\n\n" + ui(R.string.pair_auto)))
                 .setContentIntent(piOpen)
                 .addAction(act)
                 .build();
     }
 
-    private Notification busyNotification(String code) {
+    private Notification busyNotification() {
         return base()
-                .setContentTitle("配对中…")
-                .setContentText("配对码 " + code + " · 正在交换密钥，约 5~20 秒")
-                .setStyle(new Notification.BigTextStyle()
-                        .bigText("配对码 " + code + "\n正在和本机 adbd 做 SPAKE2 密钥交换，请稍等。"))
+                .setContentTitle(ui(R.string.pair_busy))
+                .setContentText(ui(R.string.pair_progress))
                 .build();
     }
 
@@ -232,7 +231,8 @@ public class PairInputService extends Service {
                     ? new Notification.Builder(this, CH)
                     : new Notification.Builder(this);
             nm.notify(NID, b.setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-                    .setContentTitle(ok ? "✅ 已配对并连接" : "❌ 配对失败")
+                    .setVisibility(Notification.VISIBILITY_PRIVATE)
+                    .setContentTitle(ok ? ui(R.string.pair_connected) : ui(R.string.pair_failed))
                     .setContentText(msg)
                     .setStyle(new Notification.BigTextStyle().bigText(msg))
                     .setOngoing(false)
@@ -243,15 +243,15 @@ public class PairInputService extends Service {
         }
     }
 
-    private static String extractError(String json) {
-        if (json == null || json.isEmpty()) return "没有任何返回（可能端口没发现）";
+    private String extractError(String json) {
+        if (json == null || json.isEmpty()) return ui(R.string.pair_no_result);
         try {
             org.json.JSONObject j = new org.json.JSONObject(json);
             String e = j.optString("error", "");
             if (!e.isEmpty()) return e;
         } catch (Throwable ignored) {
         }
-        return json.length() > 300 ? json.substring(0, 300) + "…" : json;
+        return ui(R.string.pair_no_result);
     }
 
     /** 由 App 侧调用：把输入框挂到通知栏 */
@@ -278,5 +278,9 @@ public class PairInputService extends Service {
     @Override
     public IBinder onBind(Intent intent) {
         return null;
+    }
+
+    private String ui(int id, Object... args) {
+        return UiLanguage.resources(this).getString(id, args);
     }
 }

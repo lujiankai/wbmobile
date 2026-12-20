@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wbmobile/wb/language.dart';
 import 'package:wbmobile/wb/rest.dart';
 import 'package:wbmobile/wb/sheets.dart';
 
@@ -122,6 +123,47 @@ Future<void> _tap(WidgetTester tester, String label) async {
 }
 
 void main() {
+  for (final code in AppLanguages.names.keys) {
+    testWidgets('localization $code narrow settings and tool panels', (tester) async {
+      languages.apply(code, const []);
+      addTearDown(() => languages.apply(AppLanguages.system, const [Locale('zh')]));
+      await tester.binding.setSurfaceSize(const Size(320, 700));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      const channel = MethodChannel('wb/bridge');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async => call.method == 'kvGet' ? null : {});
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final rest = _Rest();
+      for (final panel in [
+        ConnectorPanel(rest: rest),
+        AdbPanel(rest: rest),
+        VscreenPanel(rest: rest),
+        EnvPanel(env: const {'port': 8890}, onRestart: () async {}),
+        const AppearancePanel(),
+        const UsagePanel(usage: [{'t': 2000, 'c': 123.4, 'm': 'model-with-a-very-long-id'}]),
+        CommandsPanel(commands: const [{'name': 'help'}], onRun: (_) {}),
+        SkillsPanel(rest: rest),
+        SessionsPanel(rest: rest, currentId: 'active', onPick: (_) async {}),
+        ConfigPanel(options: [
+          {'id': 'mode', 'currentValue': 'default', 'options': [
+            for (final id in modeLabels.keys) {'value': id, 'name': id},
+          ]},
+        ], values: const {'mode': 'default'}, onSet: (_, _) async => true),
+      ]) {
+        await _open(tester, Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: panel));
+        await tester.pumpAndSettle();
+        if (panel is SkillsPanel) {
+          await _tap(tester, tr.market);
+          await tester.pumpAndSettle();
+          expect(find.text('demo'), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull, reason: panel.runtimeType.toString());
+        expect(find.byType(panel.runtimeType), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+  }
+
   test('区分网关拦截和引擎鉴权，仅 2xx 响应算成功删除', () async {
     await HttpOverrides.runWithHttpOverrides(() async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import 'language.dart';
+
 /// 实时事件、历史回放和旧引擎的 ID 字段位置不同。
 String acpId(Map update, String key) {
   final meta = update['_meta'];
@@ -54,7 +56,7 @@ class WbEvent {
   String get errorMessage {
     final e = json['error'];
     if (e is Map) return (e['message'] ?? e.toString()).toString();
-    return e?.toString() ?? '未知错误';
+    return e?.toString() ?? tr.unknownError;
   }
 
   String get sessionId {
@@ -126,7 +128,7 @@ class WbAcp {
       _turn = null;
       if (existing.isNotEmpty) sessionId = existing;
       final ok = await _m.invokeMethod<bool>('acpConnect');
-      if (ok != true) throw StateError('引擎连接失败');
+      if (ok != true) throw StateError(tr.engineConnectionFailed);
       if (existing.isEmpty) {
         await startNew();
       } else {
@@ -188,15 +190,16 @@ class WbAcp {
       _sub = null;
       if (_turn != null) {
         _turn = null;
-        _events.addError(StateError('消息连接已断开，请重新连接'));
+        _events.addError(StateError(tr.messageDisconnected));
       }
     });
   }
 
   Future<void> prompt(String text, {String parts = '', String memory = '',
-    String? memoryOwner, Map<String, int> experienceRevisions = const {}}) async {
+    String? memoryOwner, Map<String, dynamic>? memoryScope,
+      Map<String, int> experienceRevisions = const {}}) async {
     if (_stopping != null) await _stopping;
-    if (_turn != null) throw StateError('上一条消息还在处理中');
+    if (_turn != null) throw StateError(tr.previousBusy);
     final turn = '$_client-${++_nextTurn}';
     _turn = turn;
     try {
@@ -206,10 +209,10 @@ class WbAcp {
         if (parts.isNotEmpty) 'parts': parts,
         'sessionId': sessionId,
         if (memory.isNotEmpty) 'memory': memory,
-        if (memory.isNotEmpty && experienceRevisions.isNotEmpty) ...{
-          'memoryOwner': memoryOwner,
+        if (memoryScope != null) 'memoryScope': memoryScope,
+        if (memory.isNotEmpty) 'memoryOwner': memoryOwner,
+        if (memory.isNotEmpty && experienceRevisions.isNotEmpty)
           'experienceRevisions': experienceRevisions,
-        },
       });
     } catch (_) {
       if (_turn == turn) _turn = null;
@@ -220,7 +223,7 @@ class WbAcp {
   /// 新建一个干净会话（当前会话被删、或用户点「新建对话」时用）
   Future<String> startNew() async {
     final sid = await _m.invokeMethod<String>('acpNewSession');
-    if (sid == null || sid.isEmpty) throw StateError('新建会话失败');
+    if (sid == null || sid.isEmpty) throw StateError(tr.newChatFailed);
     _turn = null;
     sessionId = sid;
     return sid;
@@ -292,9 +295,9 @@ class WbAcp {
       'method': method,
       'params': jsonEncode(params),
     });
-    if (raw == null || raw.isEmpty) throw StateError('引擎未返回请求结果');
+    if (raw == null || raw.isEmpty) throw StateError(tr.missingEngineResult);
     final j = jsonDecode(raw);
-    if (j is! Map) throw StateError('引擎返回的结果格式有误');
+    if (j is! Map) throw StateError(tr.invalidEngineResult);
     return Map<String, dynamic>.from(j);
   }
 
@@ -309,7 +312,7 @@ class WbAcp {
 
   /// 回引擎的反向请求（工具授权 / 提问）
   Future<void> reply(Object? id, Map<String, dynamic> result) async {
-    if (_turn == null) throw StateError('这条授权请求已结束');
+    if (_turn == null) throw StateError(tr.permissionEnded);
     await _m.invokeMethod<bool>('acpReply', {
       'turn': _turn,
       'id': id,

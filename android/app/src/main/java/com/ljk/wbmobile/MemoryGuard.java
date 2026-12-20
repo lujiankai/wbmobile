@@ -13,7 +13,10 @@ final class MemoryGuard {
     }
 
     private static final Pattern P_VERIFY_CODE = Pattern.compile(
-            "(?i)(验证码|校验码|动态码|verification\\s*code)[^0-9]{0,6}\\d{4,8}");
+            "(?i)(验证码|校验码|动态码|認証コード|確認コード|ワンタイムパスワード|인증\\s*(?:번호|코드)|verification\\s*code)[^0-9]{0,6}\\d{4,8}");
+    private static final Pattern P_LOCALIZED_SECRET = Pattern.compile(
+            "(?:パスワード|パスコード|暗証番号|トークン|APIキー|비밀번호|암호|토큰|API\\s*키)"
+            + "\\s*(?:は|が|を|은|는|이|가)?\\s*[:：=]?\\s*\\S{3,}", Pattern.CASE_INSENSITIVE);
     private static final Pattern P_PASSWORD = Pattern.compile(
             "(?i)(密码|口令|password|passwd|pwd)\\s*[:：=是为]?\\s*[A-Za-z0-9!@#$%^&*_.\\-]{3,}");
     private static final Pattern P_PASSWORD_CN = Pattern.compile("密码\\s*[:：=是为]\\s*[\\u4e00-\\u9fa5A-Za-z0-9!@#$%^&*_.\\-]{3,}");
@@ -30,8 +33,13 @@ final class MemoryGuard {
     /** 文本是否疑似包含凭证/验证码/令牌/卡号等敏感信息。 */
     private static final Pattern P_PRIVATE_TURN = Pattern.compile(
             "(?i)(?:不要|别|不用|无需|不得|禁止|不准|不必|勿|不)(?:再|去|给我|自动)?"
-                    + "(?:记住|记下|记录这|写入记忆|保存记忆|学习这|使用记忆|调用记忆|存入记忆)"
-                    + "|(?:本轮|本次|这次)无痕|do not remember|don.t remember");
+            + "(?:记住|记下|记录这|学习这|(?:写入|保存|使用|调用|存入|用|查|查询|检索|读取|引用)(?:我的|本机|智能)?记忆)"
+            + "|(?:本轮|本次|这次|这轮)无痕"
+            + "|(?:do\\s+not|don['’]?t|never)\\s+(?:remember|memorize|(?:use|read|search|access|check|save\\s+to)\\s+(?:(?:my|your|smart|local|the|any)\\s+)*(?:memory|memories))"
+            + "|(?:skip|without|disable)\\s+(?:(?:my|your|smart|local|the|any)\\s+)*(?:memory|memories)"
+            + "|(?:覚え|記憶し|記録し|保存し)(?:ないで|るな|ないこと|ずに)|(?:記憶|メモリ[ー]?)(?:を|は|に)?\\s*(?:使わ|保存し|参照し|利用し|検索し|読み込ま)(?:ない|ず)"
+            + "|(?:기억|저장|기록)\\s*하지\\s*(?:마|말|않)|(?:기억|메모리)(?:을|를|에|는|은)?\\s*(?:사용|활용|참조|검색|저장)\\s*하지\\s*(?:마|말|않)"
+            + "|(?:기억|메모리)(?:을|를|는|은)?\\s*(?:쓰지\\s*(?:마|말|않)|없이)");
 
     static boolean excludeTurn(String text) {
         return text != null && (P_PRIVATE_TURN.matcher(text).find() || looksSecret(text));
@@ -40,6 +48,7 @@ final class MemoryGuard {
     static boolean looksSecret(String text) {
         if (text == null || text.isEmpty()) return false;
         return P_VERIFY_CODE.matcher(text).find()
+                || P_LOCALIZED_SECRET.matcher(text).find()
                 || P_PASSWORD.matcher(text).find()
                 || P_PASSWORD_CN.matcher(text).find()
                 || P_HEADER.matcher(text).find()

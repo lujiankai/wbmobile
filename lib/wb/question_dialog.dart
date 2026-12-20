@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'language.dart';
 import 'questions.dart';
 import 'theme.dart';
 
@@ -161,14 +162,14 @@ class _QuestionDialogState extends State<QuestionDialog> {
             padding: const EdgeInsets.only(bottom: 5),
             child: Text(
               [
-                if (_answers.length > 1) '第 ${i + 1} 题',
-                if (choices) question.multiple ? '可多选，也可补充回答' : '单选或自定义回答',
+                if (_answers.length > 1) tr.questionNumber((i + 1).toString()),
+                if (choices) question.multiple ? tr.multipleOrMore : tr.singleOrCustom,
               ].join(' · '),
               style: TextStyle(color: Wb.dim, fontSize: 12),
             ),
           ),
         Text(
-          question.text.isEmpty ? '问题 ${i + 1}' : question.text,
+          question.text.isEmpty ? tr.questionLabel((i + 1).toString()) : question.text,
           style: TextStyle(
             color: Wb.text,
             fontSize: 15,
@@ -188,7 +189,7 @@ class _QuestionDialogState extends State<QuestionDialog> {
           textInputAction: TextInputAction.newline,
           style: TextStyle(color: Wb.text, fontSize: 14, height: 1.45),
           decoration: InputDecoration(
-            hintText: '输入自定义回答',
+            hintText: tr.customAnswer,
             hintStyle: TextStyle(color: Wb.dim, fontSize: 14),
             prefixIcon: Icon(Icons.edit_outlined, size: 18, color: Wb.dim),
             filled: true,
@@ -231,7 +232,7 @@ class _QuestionDialogState extends State<QuestionDialog> {
           const SizedBox(width: 9),
           Expanded(
             child: Text(
-              '需要你回答',
+              tr.answerNeeded,
               style: TextStyle(
                 color: Wb.text,
                 fontSize: 16,
@@ -254,7 +255,7 @@ class _QuestionDialogState extends State<QuestionDialog> {
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Text(
-              '回复未送达，内容已保留，请重试。',
+              tr.answerDeliveryFailed,
               style: TextStyle(color: Wb.err, fontSize: 12),
             ),
           ),
@@ -263,7 +264,7 @@ class _QuestionDialogState extends State<QuestionDialog> {
           children: [
             TextButton(
               onPressed: _sending ? null : () => _submit(skip: true),
-              child: const Text('跳过'),
+              child: Text(tr.skip),
             ),
             const Spacer(),
             FilledButton(
@@ -273,7 +274,7 @@ class _QuestionDialogState extends State<QuestionDialog> {
                       dimension: 16,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text('提交'),
+                  : Text(tr.submit),
             ),
           ],
         ),

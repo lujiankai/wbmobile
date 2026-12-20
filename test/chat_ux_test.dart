@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wbmobile/main.dart' show WbApp, cleanUserText;
 
+import 'package:wbmobile/wb/language.dart';
+
 const _draft = '帮我检查这份草稿';
 const _file = 'draft.txt';
 const _photo = 'photo.jpg';
@@ -122,6 +124,7 @@ class _Response extends Fake implements HttpClientResponse {
 class _Bridge {
   int port = 8890;
   String session = 'original';
+  bool loggedOut = false;
   bool failPrompt = false;
   bool rejectAnswer = false;
   bool restoring = false;
@@ -129,6 +132,10 @@ class _Bridge {
   bool failResume = false;
   bool largePhoto = false;
   bool enableMemory = false;
+  bool alreadyReferenced = false;
+  bool noMatch = false;
+  bool limited = false;
+  final committedPicks = <List>[];
   bool activeMemory = true;
   Completer<void>? pendingCommit;
   final memoryEvents = <String>[];
@@ -167,7 +174,7 @@ class _Bridge {
     switch (call.method) {
       case 'env':
         return {
-          'port': port, 'acpSession': session, 'acpReady': port > 0,
+          'port': port, 'acpSession': session, 'acpReady': !loggedOut && port > 0,
           if (restoring) 'acpTurn': 'background-token',
           if (restoring) 'acpAnswered': ['acp:10'],
           if (restoredResult) 'acpLastCompleted': true,
@@ -185,14 +192,25 @@ class _Bridge {
         final op = call.arguments['op'] as String;
         memoryEvents.add(op);
         if (op == 'ownerId') return '{"owner":"fake-owner"}';
-        if (op == 'commit') {
-          expect(jsonDecode(call.arguments['args'])['gen'], 2);
-          await pendingCommit?.future;
-        }
         if (op == 'preview' || op == 'commit') {
+          final args = jsonDecode(call.arguments['args']) as Map;
+          if (op == 'commit') {
+            expect(args['gen'], 2);
+            committedPicks.add(args['items'] as List);
+            await pendingCommit?.future;
+          }
+          final repeated = alreadyReferenced && (op == 'commit' || args['repeat']?.contains('m1') == true);
+          final excluded = args['excluded']?.contains('m1') == true;
+          final include = !noMatch && !limited && !excluded && (!alreadyReferenced || repeated);
+          final pick = {'id': 'm1', 'revision': 3, 'summary': '模拟记忆',
+            'type': 'exp', 'tokens': 5, 'requiredTokens': 83, 'repeated': repeated};
           return jsonEncode({
-            'items': [{'id': 'm1', 'revision': 3, 'summary': '模拟记忆', 'type': 'exp', 'tokens': 5}],
-            'block': block, 'totalTokens': 8, 'gen': 2,
+            'items': [if (include) pick],
+            'previous': [if (alreadyReferenced && !repeated && !excluded) pick],
+            'remaining': limited ? 40 : 900,
+            'dropped': [if (limited) {'id': 'm1', 'why': '预算不足'}],
+            'eligible': true,
+            'block': include ? block : '', 'totalTokens': include ? 8 : 0, 'gen': 2,
           });
         }
         return '{"ok":true}';
@@ -251,6 +269,8 @@ class _Bridge {
         if (failPrompt) throw PlatformException(code: 'SEND_FAILED');
         return true;
       case 'acpConnect':
+        if (loggedOut) throw PlatformException(code: 'AUTH', message: 'Authentication required');
+        return true;
       case 'acpCancel':
       case 'acpReply':
       case 'kvSet':
@@ -306,7 +326,7 @@ Future<void> _send(WidgetTester tester, [String? text]) async {
     await tester.enterText(find.byType(TextField), text);
     await tester.pump();
   }
-  await tester.tap(find.byTooltip('发送'));
+  await tester.tap(find.byTooltip(tr.send));
   await tester.pump();
 }
 
@@ -319,7 +339,7 @@ Future<void> _switchTo(WidgetTester tester, String name) async {
 Future<_Bridge> _showPermission(WidgetTester tester) async {
   final bridge = _Bridge();
   await bridge.launch(tester);
-  expect(find.text('每次询问'), findsOneWidget);
+  expect(find.text(tr.askEveryTime), findsOneWidget);
   await _send(tester, '查询群聊');
   bridge.emit({
     'jsonrpc': '2.0',
@@ -338,7 +358,7 @@ Future<_Bridge> _showPermission(WidgetTester tester) async {
   // 正在运行的对话会持续显示进度动画，不能等待所有动画结束。
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 500));
-  expect(find.text('允许一次'), findsOneWidget);
+  expect(find.text(tr.allowOnce), findsOneWidget);
   expect(bridge.requests('acpReply'), isEmpty);
   return bridge;
 }
@@ -351,7 +371,135 @@ void main() {
     addTearDown(() => HttpOverrides.global = previous);
   });
 
+  group('localization', () {
+    tearDown(() => languages.apply(AppLanguages.system, const [Locale('zh')]));
+
+    testWidgets('system languages follow device changes without cancelling a turn, explicit stays fixed', (tester) async {
+      tester.platformDispatcher.localesTestValue = const [Locale('zh')];
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      languages.apply(AppLanguages.system, const [Locale('zh')]);
+      final bridge = _Bridge();
+      await bridge.launch(tester);
+      await _send(tester, '正在运行的原始输入');
+      await tester.enterText(find.byType(TextField), _draft);
+      await tester.pump();
+      tester.platformDispatcher.localesTestValue = const [Locale('fr'), Locale('ja')];
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(languages.locale, const Locale('ja'));
+      expect(find.text(tr.chat), findsOneWidget);
+      expect(_input(tester), _draft);
+      expect(bridge.requests('acpCancel'), isEmpty);
+      expect(bridge.requests('acpPrompt'), hasLength(1));
+      bridge.finish('cancelled');
+      await tester.pumpAndSettle();
+      final previous = tr.stopped;
+      expect(find.text(previous), findsWidgets);
+      expect(await languages.select('en'), isTrue);
+      await tester.pumpAndSettle();
+      tester.platformDispatcher.localesTestValue = const [Locale('ko')];
+      await tester.pumpAndSettle();
+      expect(languages.locale, const Locale('en'));
+      expect(find.text(previous), findsNothing);
+      expect(find.text(tr.stopped), findsWidgets);
+      expect(_input(tester), _draft);
+      expect(bridge.requests('acpPrompt'), hasLength(1));
+    });
+
+    testWidgets('switch languages before signing in without starting authentication', (tester) async {
+      final bridge = _Bridge()..loggedOut = true;
+      await bridge.launch(tester);
+      await tester.binding.setSurfaceSize(const Size(320, 700));
+      for (final code in const ['en', 'ja', 'ko', 'zh']) {
+        await _tap(tester, find.byKey(const ValueKey('login-language')));
+        await _tap(tester, find.byKey(ValueKey('language-$code')));
+        expect(languages.locale.languageCode, code);
+        expect(find.text(tr.loginTitle), findsOneWidget);
+        expect(find.text(tr.wechatLogin), findsOneWidget);
+        expect(bridge.requests('kvSet').last.arguments, {'key': 'ui.language', 'value': code});
+        expect(bridge.requests('openLogin'), isEmpty);
+      }
+    });
+
+    testWidgets('drawer changes language in place and preserves the draft and attachments', (tester) async {
+      final bridge = _Bridge();
+      await bridge.launch(tester);
+      await tester.binding.setSurfaceSize(const Size(320, 700));
+      await _compose(tester);
+      final connects = bridge.requests('acpConnect').length;
+      for (final code in const ['en', 'ja', 'ko', 'zh', 'system']) {
+        await _tap(tester, find.byTooltip(tr.menu));
+        final entry = find.byKey(const ValueKey('language-menu'));
+        await tester.scrollUntilVisible(entry, 180,
+            scrollable: find.descendant(of: find.byType(Drawer), matching: find.byType(Scrollable)).first);
+        await tester.pumpAndSettle();
+        await _tap(tester, entry);
+        await _tap(tester, find.byKey(ValueKey('language-$code')));
+        expect(languages.choice, code);
+        expect(bridge.requests('kvSet').last.arguments, {'key': AppLanguages.key, 'value': code});
+        expect(find.text(tr.chat), findsOneWidget);
+        expect(find.text(tr.askEveryTime), findsOneWidget);
+        expect(find.byTooltip(tr.send), findsOneWidget);
+        expect(_input(tester), _draft);
+        expect(find.widgetWithText(Chip, _file), findsOneWidget);
+        expect(bridge.requests('acpConnect'), hasLength(connects));
+        expect(bridge.requests('acpPrompt'), isEmpty);
+      }
+    });
+
+    for (final code in ['en', 'ja', 'ko', 'zh']) {
+      testWidgets('$code on a narrow screen keeps permission IDs, context and user text', (tester) async {
+        languages.apply(code, const []);
+        final bridge = await _showPermission(tester);
+        await tester.binding.setSurfaceSize(const Size(320, 700));
+        await tester.pump();
+        await tester.tap(find.text(tr.allowOnce));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        final result = bridge.requests('acpReply').single.arguments['result'];
+        expect(jsonDecode(result)['outcome']['optionId'], 'grant-34');
+        bridge.update('usage_update', {'used': 900, 'size': 1000,
+            '_meta': {'codebuddy.ai/requestCredits': 15.49}});
+        bridge.update('agent_message_chunk', {'content': {'text': '工具 · 已完成 · 原文'}});
+        await tester.pump();
+        bridge.finish();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('工具 · 已完成 · 原文', findRichText: true), findsWidgets);
+        expect(find.text(tr.contextUsed('90')), findsOneWidget);
+        expect(find.widgetWithText(TextButton, tr.compact), findsOneWidget);
+        expect(find.widgetWithText(TextButton, tr.newChat), findsOneWidget);
+      });
+
+      testWidgets('$code memory reuse is explicit and lasts one turn', (tester) async {
+        languages.apply(code, const []);
+        final bridge = _Bridge()..enableMemory = true..alreadyReferenced = true;
+        await bridge.launch(tester);
+        await tester.binding.setSurfaceSize(const Size(320, 700));
+        await tester.enterText(find.byType(TextField), '你这工具记忆在哪里');
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpAndSettle();
+        await _tap(tester, find.text(tr.reuse));
+        expect(find.text(tr.referenceHelp('900')), findsOneWidget);
+        await _tap(tester, find.text(tr.reuse).last);
+        expect(bridge.committedPicks, isEmpty);
+        expect(find.textContaining(tr.includesRepeat), findsOneWidget);
+        await _send(tester);
+        expect(bridge.committedPicks.single.single['repeat'], isTrue);
+        expect(bridge.requests('acpPrompt').single.arguments['memory'], _Bridge.block);
+        bridge.finish();
+        await tester.pumpAndSettle();
+        await _send(tester, '再说一次工具链');
+        expect(bridge.committedPicks, hasLength(1));
+        expect(bridge.requests('acpPrompt').last.arguments['memory'], isNull);
+        bridge.finish();
+        await tester.pumpAndSettle();
+      });
+    }
+  });
+
   test('单独回放和合并回放均不展示记忆块', () {
+    const mode = '<system-reminder data-role="wb-memory-mode">本轮不查询</system-reminder>';
+    expect(cleanUserText('<user_query>原文</user_query>$mode${_Bridge.block}'), '原文');
     expect(cleanUserText(_Bridge.block), isEmpty);
     expect(cleanUserText('<user_query>原文</user_query>${_Bridge.block}'), '原文');
     expect(cleanUserText('原文${_Bridge.block}'), '原文');
@@ -720,6 +868,7 @@ void main() {
     await tester.pumpAndSettle();
     await _send(tester, _draft);
     expect(bridge.requests('acpPrompt').single.arguments['memory'], isNull);
+    expect(bridge.requests('acpPrompt').single.arguments['memoryScope'], isNull);
     bridge.emit({'id': 1, 'result': {'stopReason': 'end_turn'}});
     await tester.pumpAndSettle();
     for (final op in ['preview','commit','learn']) {
@@ -737,6 +886,124 @@ void main() {
       expect(bridge.memoryEvents, isNot(contains(op)));
     }
     expect(bridge.requests('acpPrompt').single.arguments['memory'], isNull);
+    expect(bridge.requests('acpPrompt').single.arguments['memoryScope'], isNull);
+  });
+
+  testWidgets('工具记录区分本机记忆和普通工具，重复通知合并', (tester) async {
+    final bridge = _Bridge()..enableMemory = true..noMatch = true;
+    await bridge.launch(tester);
+    await _send(tester, '查查本机的记忆');
+    for (final name in ['search', 'read', 'suggest']) {
+      final tool = 'mcp__wb_memory__$name';
+      final wrapper = name == 'read' ? 'DeferExecuteTool' : tool;
+      bridge.update('tool_call', {'toolCallId': name, 'title': wrapper, 'status': 'in_progress'});
+      bridge.update('tool_call', {
+        'toolCallId': name, '_meta': {'codebuddy.ai/toolName': wrapper},
+        'rawInput': {'toolName': tool},
+      });
+      bridge.update('tool_call_update', {'toolCallId': name, 'status': 'completed'});
+    }
+    bridge.emit({'id': 1, 'result': {'stopReason': 'end_turn'}});
+    await tester.pumpAndSettle();
+    await _tap(tester, find.textContaining('3 次工具调用 · 本机记忆'));
+    for (final title in ['搜索本机记忆', '读取记忆片段', '建议待确认记忆']) {
+      expect(find.textContaining(title), findsOneWidget);
+    }
+    expect(find.textContaining('mcp__wb_memory__'), findsNothing);
+  });
+
+  testWidgets('已引用条目默认不重复，手动选中只影响当前发送', (tester) async {
+    final bridge = _Bridge()..enableMemory = true..alreadyReferenced = true;
+    await bridge.launch(tester);
+    await tester.enterText(find.byType(TextField), '你这工具记忆在哪里');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('先前已引用 1 条'), findsOneWidget);
+    await _tap(tester, find.text('再次引用'));
+    expect(find.textContaining('900 / 1000'), findsOneWidget);
+    await _tap(tester, find.text('再次引用').last);
+    expect(find.textContaining('将引用 1 条'), findsOneWidget);
+    expect(bridge.committedPicks, isEmpty);
+    expect(find.textContaining('含再次引用'), findsOneWidget);
+    await _send(tester);
+    expect(bridge.committedPicks.single.single['repeat'], isTrue);
+    expect(bridge.requests('acpPrompt').single.arguments['memory'], _Bridge.block);
+    bridge.emit({'id': 1, 'result': {'stopReason': 'end_turn'}});
+    await tester.pumpAndSettle();
+    await _send(tester, '再说一次工具链');
+    expect(bridge.committedPicks, hasLength(1));
+    expect(bridge.requests('acpPrompt').last.arguments['memory'], isNull);
+    expect(bridge.requests('acpPrompt').last.arguments['memoryScope']['gen'], 2);
+  });
+
+  testWidgets('零命中允许按需查询，跳过后不再传本轮授权', (tester) async {
+    final bridge = _Bridge()..enableMemory = true..noMatch = true;
+    await bridge.launch(tester);
+    await _send(tester, '你这工具记忆在哪里');
+    final first = bridge.requests('acpPrompt').single.arguments;
+    expect(first['memory'], isNull);
+    expect(first['memoryScope']['owner'], 'fake-owner');
+    expect(first['memoryScope']['turnId'], isNotEmpty);
+    expect(first['memoryScope']['excluded'], isEmpty);
+    bridge.emit({'id': 1, 'result': {'stopReason': 'end_turn'}});
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '你这工具记忆在哪里');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.textContaining('点此跳过查询和学习'));
+    await _send(tester);
+    expect(bridge.requests('acpPrompt').last.arguments['memoryScope'], isNull);
+    expect(bridge.committedPicks, isEmpty);
+  });
+
+  testWidgets('预算不足与未匹配有不同提示', (tester) async {
+    final bridge = _Bridge()..enableMemory = true..limited = true;
+    await bridge.launch(tester);
+    await tester.enterText(find.byType(TextField), '工具记忆');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('记忆预算不足'), findsOneWidget);
+  });
+
+  testWidgets('再次引用连同说明超过预算时，详情不可点选', (tester) async {
+    final bridge = _Bridge()..enableMemory = true..alreadyReferenced = true..limited = true;
+    await bridge.launch(tester);
+    await tester.enterText(find.byType(TextField), '工具记忆');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.textContaining('剩余预算不足'));
+    expect(find.textContaining('单独引用约 83 token'), findsOneWidget);
+    final button = tester.widget<TextButton>(find.widgetWithText(TextButton, '预算不足'));
+    expect(button.onPressed, isNull);
+    expect(bridge.committedPicks, isEmpty);
+  });
+
+  testWidgets('localization 跨语言要求跳过记忆时不检索、不授权、不学习', (tester) async {
+    languages.apply('en', const []);
+    addTearDown(() => languages.apply(AppLanguages.system, const [Locale('zh')]));
+    final bridge = _Bridge()..enableMemory = true;
+    await bridge.launch(tester);
+    for (final text in [
+      '这轮别用智能记忆，看看工具链',
+      'Don’t remember this',
+      'Do not use my smart memory this turn',
+      '今回はメモリを使わないでください',
+      'これを覚えないで',
+      '이 내용은 기억하지 마세요',
+      '이번에는 메모리를 사용하지 마',
+    ]) {
+      await tester.enterText(find.byType(TextField), text);
+      await tester.pump(const Duration(milliseconds: 500));
+      await _send(tester);
+      bridge.finish();
+      await tester.pumpAndSettle();
+      final args = bridge.requests('acpPrompt').last.arguments;
+      expect(args['memoryScope'], isNull, reason: text);
+      expect(args['memory'], isNull, reason: text);
+      for (final name in ['preview', 'commit', 'learn']) {
+        expect(bridge.memoryEvents, isNot(contains(name)), reason: text);
+      }
+    }
   });
 
   testWidgets('失败草稿和下一条草稿独立保留跳过记忆的选择', (tester) async {

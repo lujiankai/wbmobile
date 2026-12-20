@@ -104,7 +104,7 @@ final class LocalServer implements Runnable {
         // 飞书 OAuth 回调单独占固定端口 3846，与网关端口解耦 ——
         // 开放平台的重定向 URL 白名单是精确匹配，端口浮动就白填了。
         // 起不来也不影响主流程，Connector.redirectUri() 会回落到网关端口。
-        OAuthCallbackServer.start();
+        OAuthCallbackServer.start(app);
         for (int i = BASE_PORT; i < BASE_PORT + PORT_TRIES; i++) {
             try {
                 ServerSocket serverSocket = new ServerSocket();
@@ -172,6 +172,17 @@ final class LocalServer implements Runnable {
         return s != null && s.upstream.isLocalEngine();
     }
 
+    static boolean memoryActive() {
+        LocalServer s = INSTANCE;
+        return s != null && s.isRunning() && s.upstream.isLocalEngine() && Engine.memoryEnabled(s.app)
+                && "1".equals(s.app.getSharedPreferences("wb_ui", 0).getString("memory.active", "0"));
+    }
+
+    static boolean hasMemoryPrompt() {
+        LocalServer s = INSTANCE;
+        return s != null && "79".equals(s.app.getSharedPreferences("wb_ui", 0).getString("memory.prompt", ""));
+    }
+
     void useEngine(String password) { upstream.useEngine(password); }
     String openaiToken() { return isRunning() ? policy.openai : ""; }
 
@@ -185,7 +196,7 @@ final class LocalServer implements Runnable {
             try {
                 GatewayRequest r = GatewayRequest.readHead(in);
                 if (OAuthCallbackServer.matches(r, port)) {
-                    OAuthCallbackServer.callback(r, out);
+                    OAuthCallbackServer.callback(app, r, out);
                     return;
                 }
                 GatewayPolicy.Route route = GatewayPolicy.route(r.path);
@@ -219,6 +230,29 @@ final class LocalServer implements Runnable {
             case PROXY: upstream.proxy(r, body, out); break;
             case OPENAI: new OpenAiHandler(app).handle(r.method, r.path, body, out); break;
             case EXEC: handleExec(r.method, body, out); break;
+            case MEMORY_MCP:
+                if (!memoryActive()) throw new GatewayRequest.Invalid(403);
+                if (!"POST".equals(r.method)) throw new GatewayRequest.Invalid(405);
+                if (body.length > 32768) throw new GatewayRequest.Invalid(413);
+                try {
+                    org.json.JSONObject response = MemoryMcp.respond(
+                            new org.json.JSONObject(new String(body, StandardCharsets.UTF_8)),
+                            (meta, name, value) -> {
+                                WbAcpClient chat = WbAcpClient.get();
+                                MemoryToolTurn turn = chat.memoryTurn(meta);
+                                if (turn == null || !memoryActive()) return null;
+                                String result = MemoryStore.tool(app, turn, name, value,
+                                        () -> memoryActive() && chat.memoryTurn(meta) == turn);
+                                return chat.memoryTurn(meta) == turn && memoryActive() ? result : null;
+                            });
+                    if (response == null) writeAll(out, 202, "application/json", new byte[0]);
+                    else json(out, response.toString());
+                } catch (IOException disconnected) {
+                    throw disconnected;
+                } catch (Exception failure) {
+                    err(out, 400, "MEMORY_MCP_ERROR", "本机记忆查询未完成");
+                }
+                break;
             case MCP:
                 if (!Connector.enabled() || !Connector.ready()) throw new GatewayRequest.Invalid(403);
                 try {
@@ -1225,6 +1259,8 @@ final class LocalServer implements Runnable {
                 return "OK";
             case 201:
                 return "Created";
+            case 202:
+                return "Accepted";
             case 204:
                 return "No Content";
             case 301:

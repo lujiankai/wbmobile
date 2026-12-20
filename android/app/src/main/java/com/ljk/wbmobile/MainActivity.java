@@ -79,7 +79,7 @@ public class MainActivity extends FlutterActivity {
         }
 
         if (!startServices(LocalServer.ensure(this, new Config(this)))) {
-            Toast.makeText(this, "本地服务启动失败，请检查凭证存储和端口", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, ui(R.string.service_failed), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -250,7 +250,7 @@ public class MainActivity extends FlutterActivity {
             case "requestPerm": {
                 final String name = call.argument("name");
                 if (name == null) {
-                    result.error("NO_NAME", "缺 name", null);
+                    result.error("NO_NAME", ui(R.string.missing_name), null);
                     return;
                 }
                 if ("allFiles".equals(name)) {
@@ -299,6 +299,7 @@ public class MainActivity extends FlutterActivity {
                 } else {
                     sp.edit().putString(k, v).apply();
                 }
+                if (UiLanguage.KEY.equals(k)) KeepAlive.languageChanged();
                 result.success(true);
                 return;
             }
@@ -324,7 +325,7 @@ public class MainActivity extends FlutterActivity {
                 return;
             case "gatewayKeys":
                 if (LocalServer.currentPort() < 0) {
-                    result.error("GATEWAY", "本地服务未启动", null);
+                    result.error("GATEWAY", ui(R.string.service_off), null);
                     return;
                 }
                 Map<String, String> keys = new java.util.HashMap<>();
@@ -333,7 +334,7 @@ public class MainActivity extends FlutterActivity {
                 result.success(keys);
                 return;
             case "webKey":
-                if (LocalServer.currentPort() < 0) result.error("GATEWAY", "本地服务未启动", null);
+                if (LocalServer.currentPort() < 0) result.error("GATEWAY", ui(R.string.service_off), null);
                 else result.success(LocalServer.keys().issueWebKey());
                 return;
             case "localPort":
@@ -379,7 +380,7 @@ public class MainActivity extends FlutterActivity {
                 try {
                     acp.prompt(call.argument("text"), call.argument("parts"),
                             call.argument("memory"), call.argument("turn"), call.argument("sessionId"),
-                            call.argument("memoryOwner"), call.argument("experienceRevisions"));
+                            call.argument("memoryOwner"), call.argument("experienceRevisions"), call.argument("memoryScope"));
                     result.success(true);
                 } catch (IllegalStateException failure) {
                     result.error("ACP_PROMPT", failure.getMessage(), null);
@@ -428,11 +429,11 @@ public class MainActivity extends FlutterActivity {
             }
             case "openLogin": {
                 if (!Endpoints.loginAllowed(call.argument("url"))) {
-                    result.error("LOGIN_URL", "不受信任的登录地址", null);
+                    result.error("LOGIN_URL", ui(R.string.untrusted_login), null);
                     return;
                 }
                 if (pendingLogin != null) {
-                    result.error("BUSY", "登录页已经开着", null);
+                    result.error("BUSY", ui(R.string.login_busy), null);
                     return;
                 }
                 pendingLogin = result;
@@ -450,7 +451,7 @@ public class MainActivity extends FlutterActivity {
             case "openUrl": {
                 final String url = call.argument("url");
                 if (!Endpoints.loginAllowed(url)) {
-                    result.error("LOGIN_URL", "不受信任的登录地址", null);
+                    result.error("LOGIN_URL", ui(R.string.untrusted_login), null);
                     return;
                 }
                 try {
@@ -466,7 +467,7 @@ public class MainActivity extends FlutterActivity {
                 return;
             case "pickFile": {
                 if (pendingPick != null) {
-                    result.error("BUSY", "已经有选择器在开着", null);
+                    result.error("BUSY", ui(R.string.picker_busy), null);
                     return;
                 }
                 pendingPick = result;
@@ -474,7 +475,7 @@ public class MainActivity extends FlutterActivity {
                     Intent it = new Intent(Intent.ACTION_GET_CONTENT);
                     it.addCategory(Intent.CATEGORY_OPENABLE);
                     it.setType("*/*");
-                    startActivityForResult(Intent.createChooser(it, "选择文件"), REQ_PICK);
+                    startActivityForResult(Intent.createChooser(it, ui(R.string.choose_file)), REQ_PICK);
                 } catch (Throwable th) {
                     pendingPick = null;
                     result.error("PICK_FAIL", String.valueOf(th), null);
@@ -488,7 +489,7 @@ public class MainActivity extends FlutterActivity {
                 final String cid = call.argument("configId");
                 final Object val = call.argument("value");
                 if (cid == null) {
-                    result.error("NO_ID", "缺 configId", null);
+                    result.error("NO_ID", ui(R.string.missing_config), null);
                     return;
                 }
                 new Thread(() -> {
@@ -608,9 +609,9 @@ public class MainActivity extends FlutterActivity {
                 Engine.startGuard(getApplicationContext());
                 return started;
             }
-            return "启动失败：" + Engine.lastError();
+            return ui(R.string.start_failed, Engine.lastError());
         } catch (Throwable th) {
-            return "启动失败：" + th;
+            return ui(R.string.start_failed, th);
         }
     }
 
@@ -658,12 +659,12 @@ public class MainActivity extends FlutterActivity {
                     }
                     ByteArrayOutputStream bos = new ByteArrayOutputStream();
                     try (InputStream in = getContentResolver().openInputStream(uri)) {
-                        if (in == null) throw new java.io.IOException("无法打开文件");
+                        if (in == null) throw new java.io.IOException(ui(R.string.file_open_failed));
                         byte[] buf = new byte[65536];
                         int n;
                         while ((n = in.read(buf)) > 0) {
                             if (n > Attachments.FILE_LIMIT - bos.size()) {
-                                runOnUiThread(() -> r.error("PICK_TOO_LARGE", "文件超过 25 MB", null));
+                                runOnUiThread(() -> r.error("PICK_TOO_LARGE", ui(R.string.file_too_large), null));
                                 return;
                             }
                             bos.write(buf, 0, n);
@@ -690,7 +691,7 @@ public class MainActivity extends FlutterActivity {
             super.onBackPressed();
         } else {
             this.lastBack = now;
-            Toast.makeText(this, "再按一次退出", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, ui(R.string.press_again), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -702,5 +703,9 @@ public class MainActivity extends FlutterActivity {
         //   本 App 退到后台、Activity 被系统回收时，客户端还得能连上 127.0.0.1。
         //   服务随进程存活（KeepAlive 前台服务保活进程），进程真没了自然会回收。
         super.onDestroy();
+    }
+
+    private String ui(int id, Object... args) {
+        return UiLanguage.resources(this).getString(id, args);
     }
 }

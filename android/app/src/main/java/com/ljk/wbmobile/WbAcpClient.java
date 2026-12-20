@@ -87,6 +87,8 @@ public final class WbAcpClient {
         final java.util.concurrent.CompletableFuture<Void> cancellation = new java.util.concurrent.CompletableFuture<>();
         boolean finished;
         String memoryOwner;
+        MemoryToolTurn memoryTools;
+        String memoryReminder;
         final java.util.Map<String,Integer> experiences = new java.util.HashMap<>();
 
         JSONObject claimExperience(String id, boolean success) throws org.json.JSONException {
@@ -185,6 +187,7 @@ public final class WbAcpClient {
     private String sessionId;
     private boolean ready;
     private boolean sessionPrompted;
+    private long memoryAnnouncedGen = -1;
     private Turn active;
     private Turn stopping;
     /** session/new 返回的 models 原文（{availableModels, currentModelId}），供 UI 拉一次就够 */
@@ -267,6 +270,10 @@ public final class WbAcpClient {
     }
 
     private void emitAccepted(Turn turn, JSONObject message, String raw) {
+        if (turn.memoryTools != null && MemoryMcp.SYSTEM.equals(turn.memoryReminder)
+                && message.has("result") && message.isNull("error") && stopping != turn) {
+            memoryAnnouncedGen = turn.memoryTools.gen;
+        }
         if (turn.progress.accept(message, seq + 1)) publish(turn);
         emit(raw, turn.token);
     }
@@ -428,10 +435,18 @@ public final class WbAcpClient {
         }
     }
 
+    private static JSONArray chatServers() throws Exception {
+        JSONArray servers = Connector.mcpServersJson();
+        if (LocalServer.memoryActive()) {
+            MemoryMcp.register(servers, LocalServer.currentPort(), LocalServer.keys().memoryMcp);
+        }
+        return servers;
+    }
+
     public String newSession(String cwd) throws Exception {
         JSONObject p = new JSONObject();
         p.put("cwd", cwd);
-        p.put("mcpServers", Connector.mcpServersJson());
+        p.put("mcpServers", chatServers());
         JSONObject r = rpc("session/new", p);
         String sid = r.optString("sessionId", "");
         if (sid.isEmpty()) throw new IllegalStateException("无法创建会话");
@@ -444,6 +459,7 @@ public final class WbAcpClient {
             abort();
             buffer.clear();
             sessionPrompted = false;
+            memoryAnnouncedGen = -1;
         }
         sessionId = sid;
         ready = true;
@@ -617,7 +633,7 @@ public final class WbAcpClient {
 
     /** extraParts 是 Dart 侧拼好的 ACP part 数组 JSON（图片 / resource_link）。 */
     public synchronized void prompt(String text, String extraPartsJson, String token) {
-        prompt(text, extraPartsJson, null, token, null, null, null);
+        prompt(text, extraPartsJson, null, token, null, null, null, null);
     }
 
     /**
@@ -625,7 +641,8 @@ public final class WbAcpClient {
      * 和引擎原生记忆注入同一形态。它随 user 消息进入会话历史 —— 属于“随会话保留”，不是每轮移除。
      */
     public synchronized void prompt(String text, String extraPartsJson, String memoryBlock, String token,
-                                    String expectedSession, String owner, java.util.Map<String,Integer> experiences) {
+                                    String expectedSession, String owner, java.util.Map<String,Integer> experiences,
+                                    Map<String, Object> memoryScope) {
         if (expectedSession != null && !expectedSession.equals(sessionId)) {
             throw new IllegalStateException("当前会话已改变，请重新发送");
         }
@@ -633,6 +650,14 @@ public final class WbAcpClient {
         if (token == null || token.isEmpty()) throw new IllegalStateException("缺少消息编号");
         if (stopping != null || (active != null && !active.finished)) throw new IllegalStateException("上一条消息还在处理中");
         Turn turn = new Turn(token, sessionId, nextId());
+        if (LocalServer.memoryActive() && !PromptParts.isCommand(text)) {
+            turn.memoryTools = MemoryToolTurn.open(sessionId, text, memoryScope);
+            turn.memoryReminder = MemoryMcp.reminder(turn.memoryTools, LocalServer.hasMemoryPrompt(), memoryAnnouncedGen);
+        }
+        if (memoryBlock != null && !memoryBlock.isEmpty()
+                && (turn.memoryTools == null || !turn.memoryTools.owner.equals(owner))) {
+            throw new IllegalStateException("记忆授权已变化，请核对后重新发送");
+        }
         if (memoryBlock != null && !memoryBlock.isEmpty() && !PromptParts.isCommand(text) && experiences != null) {
             turn.memoryOwner = owner;
             turn.experiences.putAll(experiences);
@@ -641,6 +666,11 @@ public final class WbAcpClient {
         publish(turn);
         reader = new Thread(() -> runPrompt(turn, text, extraPartsJson, memoryBlock), "wb-acp-prompt");
         reader.start();
+    }
+
+    synchronized MemoryToolTurn memoryTurn(JSONObject meta) {
+        return active != null && active != stopping && !active.finished && ready && active.session.equals(sessionId)
+                && active.memoryTools != null && active.memoryTools.matches(meta) ? active.memoryTools : null;
     }
 
     synchronized JSONObject claimExperience(String id, boolean success) throws org.json.JSONException {
@@ -652,8 +682,9 @@ public final class WbAcpClient {
         HttpURLConnection c = null;
         String failure = "回复连接已中断，请重新连接后重试";
         try {
-            JSONArray parts = PromptParts.build(text, extraPartsJson, memoryBlock);
+            JSONArray parts = PromptParts.build(text, extraPartsJson, memoryBlock, turn.memoryReminder);
             JSONObject params = new JSONObject().put("sessionId", turn.session).put("prompt", parts);
+            if (turn.memoryTools != null) params.put("_meta", turn.memoryTools.tracking());
             JSONObject body = new JSONObject().put("jsonrpc", "2.0").put("id", turn.requestId)
                     .put("method", "session/prompt").put("params", params);
             c = open("/api/v1/acp", "POST", "application/json, text/event-stream", true);
@@ -850,7 +881,7 @@ public final class WbAcpClient {
         if (!"session/resume".equals(method)) return rpc(method, params);
         String sid = params.optString("sessionId", "");
         if (sid.isEmpty()) throw new IllegalArgumentException("缺少会话编号");
-        params.put("mcpServers", Connector.mcpServersJson());
+        params.put("mcpServers", chatServers());
         JSONObject response = rpc(method, params);
         if (!sid.equals(response.optString("sessionId", sid))) {
             throw new IllegalStateException("恢复的会话与所选会话不一致");
@@ -1160,6 +1191,7 @@ public final class WbAcpClient {
         connectionId = null;
         sessionId = null;
         sessionPrompted = false;
+        memoryAnnouncedGen = -1;
         ready = false;
         modelsJson = null;
         configOptionsJson = null;
