@@ -1,26 +1,49 @@
 [简体中文](./README.md) · **English** · [日本語](./README.ja.md) · [한국어](./README.ko.md)
 
-# WorkBuddy Mobile for Android
+# WorkBuddy Mobile · Android Community Edition
 
-Sign in with your WorkBuddy account to chat, work with files and operate apps on your phone. The agent runs on Android. Model requests use the network and can consume account credits.
+**Give your AI assistant a task on the phone itself.** Sign in with WorkBuddy to organize files, run commands and control Android apps with your permission. The agent runs on your phone, with no paired computer or separate API key required.
 
-**2.0.0-alpha80** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha80/wb-2.0.0-alpha80-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha80)
+**[Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha80/wb-2.0.0-alpha80-arm64.apk)** · Android 8.0+ · arm64-v8a · [Quick start](#quick-start)
 
-## alpha80 · More room for the conversation
+> Try asking “List this week’s PDFs in my Downloads folder by date. Flag groups with similar filenames. Show me the list before moving anything.”
 
-- **While typing**, tap the file or memory chip to review the next message. Tap the context percentage for usage, compression or a new chat. The task bar shows the current action and elapsed time. After 30 seconds without progress it also shows the wait time.
-- **Tap ⋯** to copy, select text, share, edit again or save a memory. Editing never sends a message. You can append to a draft after confirmation. Copy code directly or check the destination before opening a web link.
-- **Review memory** with the icon under a completed reply. See automatic and repeated references, searches, reads, duplicates skipped, estimated tokens and pending suggestions. Editing after choosing **Use again** rechecks your selection.
-- **Find a chat** by title, pin it or check its last activity and draft indicator. Drafts live only until the app process ends. Open **Local chat activity** for reported credits and memory details. Older turns without identifiers may have incomplete records.
+This is an independent community app. Online model requests require an internet connection and may use WorkBuddy account credits.
+
+## What you can do on Android
+
+- **Control apps.** Ask the assistant to open Maps, find a destination and switch to public transit. It can tap, type and swipe based on the screen. Results depend on the app and device permissions.
+- **Work with files and commands.** Search folders you’ve granted access to, build an inventory or run a script in the phone’s shell. Keep **Always ask** on at first to review proposed changes.
+- **Keep your main screen free.** Run an app on a virtual display with wireless ADB, Shizuku or root. Both displays share the same app data.
+- **Review what the assistant remembers.** Save a preference like “Sort lists newest first” on the device. Preview or skip memories before sending, then check the activity timeline, memory references and reported credit usage.
+
+You can also install skills, connect Feishu and switch the interface between Simplified Chinese, English, Japanese and Korean.
+
+## Official mobile app or community edition?
+
+Choose by **where the task needs to run**. [Tencent’s official mobile app](https://www.codebuddy.cn/docs/workbuddyapp/Overview) offers cloud execution and a connection to your computer.
+
+| Your task | Which to use | Where it runs |
+| --- | --- | --- |
+| Turn uploaded meeting documents into minutes while traveling | Official app · Cloud | Cloud sandbox, no PC required |
+| Edit a project using tools installed on your office computer | Official app · Connect to computer | Connected computer |
+| Organize phone downloads or use an app already signed in on this device | **This project** | Android phone, within granted permissions |
+
+## Related projects
+
+Choose this **Android AI assistant** if you already use WorkBuddy and want to access phone tools from a single APK.
+
+- [Operit](https://github.com/AAswordman/Operit) also offers Android app control and a terminal. Explore its workspaces if you like to configure your own mix of models and tools.
+- [Open-AutoGLM](https://github.com/zai-org/Open-AutoGLM) is a phone automation framework for developers who want to interpret screens with a vision model, control devices via ADB or integrate these actions into their own software.
 
 <details>
-<summary>Task progress and message controls with sample data</summary>
+<summary>View screenshots, Smart Memory and custom answers</summary>
+
+Task progress and message controls with sample data
 
 <img src="./docs/images/chat80-en.png" width="280" alt="Task progress and message controls with sample data">
 
-</details>
-
-## Languages and Smart Memory
+### Languages and Smart Memory
 
 Tap the language button on the sign-in screen or open **☰ → Language** in chat. Choose Simplified Chinese, English, Japanese or Korean. The app follows your device by default. Menus and task notifications update without clearing chats, drafts or attachments. Messages, model replies and external sign-in pages keep their own language.
 
@@ -33,20 +56,23 @@ Open **☰ → Memory**, turn on **Smart Memory on this device** and restart the
 
 *The examples use sample data.*
 
-## Answer in your own words
+### Answer in your own words
 
 In **Your answer is needed**, type your own answer in place of a single choice, or select several options and add a note. For a trip plan, select transport and accommodation, then ask for a column showing travel time for each leg.
 
-<details>
-<summary>See the dialog in a sample conversation</summary>
+See the dialog in a sample conversation
 
 <img src="./docs/images/answer-alpha78.png" alt="The user selects transport and accommodation and adds a request for estimated travel times" width="300">
 
 </details>
 
+---
+
+<a id="quick-start"></a>
+
 ## 1. Quick start
 
-1. Install the arm64 APK from the release above. Open WorkBuddy and wait for the local engine to start.
+1. Install the arm64 APK using the link at the top of this page. Open WorkBuddy and wait for the local engine to start.
 2. Choose your account provider, then tap **Sign in here**. Complete the sign-in flow in the app.
 3. Try a small task. Attach a meeting agenda with 📎 and ask “Which items need a decision?” Press **↑** to send. Enter inserts a line break.
 4. Leave **Always ask** on while you learn how actions work. Check the target and the proposed changes before approving a file edit or command.
@@ -250,5 +276,18 @@ Open **Runtime** to check the active access method, engine status, wireless conn
 | Local gateway | `http://127.0.0.1:3847/` |
 | MCP endpoint | `http://127.0.0.1:3847/mcp` |
 | Feishu OAuth callback | `http://127.0.0.1:3846/` |
+
+---
+
+## Release history
+
+**2.0.0-alpha80** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha80/wb-2.0.0-alpha80-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha80)
+
+### alpha80 · More room for the conversation
+
+- **While typing**, tap the file or memory chip to review the next message. Tap the context percentage for usage, compression or a new chat. The task bar shows the current action and elapsed time. After 30 seconds without progress it also shows the wait time.
+- **Tap ⋯** to copy, select text, share, edit again or save a memory. Editing never sends a message. You can append to a draft after confirmation. Copy code directly or check the destination before opening a web link.
+- **Review memory** with the icon under a completed reply. See automatic and repeated references, searches, reads, duplicates skipped, estimated tokens and pending suggestions. Editing after choosing **Use again** rechecks your selection.
+- **Find a chat** by title, pin it or check its last activity and draft indicator. Drafts live only until the app process ends. Open **Local chat activity** for reported credits and memory details. Older turns without identifiers may have incomplete records.
 
 [简体中文](./README.md) · **English** · [日本語](./README.ja.md) · [한국어](./README.ko.md)
