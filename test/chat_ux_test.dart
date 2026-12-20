@@ -20,6 +20,7 @@ class _Gateway extends HttpOverrides {
 }
 
 class _Client extends Fake implements HttpClient {
+  static bool replayReply=false;
   @override
   Duration? connectionTimeout;
 
@@ -75,6 +76,10 @@ class _Client extends Fake implements HttpClient {
               'content': {'text': '另一会话的历史消息'},
             },
           },
+          if (replayReply)...[
+            {'update': {'sessionUpdate':'agent_message_chunk','messageId':'reply80','content':{'text':'回复'}}},
+            for(final amount in [1,15.49]){'update':{'sessionUpdate':'usage_update','_meta':{'codebuddy.ai/requestCredits':amount}}},
+          ],
           {'update': {'sessionUpdate': 'usage_update', 'used': 91, 'size': 100}},
           {'update': {'sessionUpdate': 'usage_update', 'used': 0, 'size': 0}},
         ],
@@ -133,6 +138,8 @@ class _Bridge {
   bool largePhoto = false;
   bool enableMemory = false;
   bool alreadyReferenced = false;
+  int revision=3;
+  final store=<String,String>{};
   bool noMatch = false;
   bool limited = false;
   final committedPicks = <List>[];
@@ -187,11 +194,22 @@ class _Bridge {
       case 'kvGet':
         if (enableMemory && call.arguments['key'] == 'memory.enabled') return '1';
         if (enableMemory && activeMemory && call.arguments['key'] == 'memory.active') return '1';
-        return null;
+        return store[call.arguments['key']];
+      case 'kvSet':
+        final key=call.arguments['key'] as String;
+        final value=call.arguments['value'] as String?;
+        if(value==null){store.remove(key);}else{store[key]=value;}
+        return true;
       case 'memCall':
         final op = call.arguments['op'] as String;
         memoryEvents.add(op);
         if (op == 'ownerId') return '{"owner":"fake-owner"}';
+        if(op=='receipt'){ return jsonEncode({
+          'tokens':63,'pending':1,'items':[
+            {'kind':'injected','summary':'模拟记忆'},
+            {'kind':'tool_read','summary':'查询示例'},
+          ],
+        }); }
         if (op == 'preview' || op == 'commit') {
           final args = jsonDecode(call.arguments['args']) as Map;
           if (op == 'commit') {
@@ -202,7 +220,7 @@ class _Bridge {
           final repeated = alreadyReferenced && (op == 'commit' || args['repeat']?.contains('m1') == true);
           final excluded = args['excluded']?.contains('m1') == true;
           final include = !noMatch && !limited && !excluded && (!alreadyReferenced || repeated);
-          final pick = {'id': 'm1', 'revision': 3, 'summary': '模拟记忆',
+          final pick = {'id': 'm1', 'revision': revision, 'summary': '模拟记忆',
             'type': 'exp', 'tokens': 5, 'requiredTokens': 83, 'repeated': repeated};
           return jsonEncode({
             'items': [if (include) pick],
@@ -273,7 +291,6 @@ class _Bridge {
         return true;
       case 'acpCancel':
       case 'acpReply':
-      case 'kvSet':
       case 'systemBars':
         return true;
       default:
@@ -369,6 +386,224 @@ void main() {
     final previous = HttpOverrides.current;
     HttpOverrides.global = _Gateway();
     addTearDown(() => HttpOverrides.global = previous);
+  });
+
+
+  group('alpha80', () {
+    tearDown(() => languages.apply('zh', const []));
+    Future<void> repeat(WidgetTester tester, _Bridge bridge) async {
+      await bridge.launch(tester);
+      await tester.enterText(find.byType(TextField), '你这工具记忆在哪里');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text(tr.reuse));
+      await _tap(tester, find.text(tr.reuse).last);
+      expect(find.textContaining(tr.includesRepeat), findsOneWidget);
+    }
+
+    testWidgets('手选引用在补标点后仍随原版本发送，下一条不重复', (tester) async {
+      final bridge = _Bridge()
+        ..enableMemory = true
+        ..alreadyReferenced = true;
+      await repeat(tester, bridge);
+      await _send(tester, '你这工具记忆在哪里？');
+      expect(bridge.committedPicks.single.single, containsPair('repeat', true));
+      expect(bridge.committedPicks.single.single, containsPair('revision', 3));
+      expect(bridge.requests('acpPrompt').single.arguments['memory'], _Bridge.block);
+      bridge.finish();
+      await tester.pumpAndSettle();
+      await _send(tester, '你这工具记忆在哪里？');
+      expect(bridge.requests('acpPrompt').last.arguments['memory'], isNull);
+      bridge.finish();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('选中后版本变化阻止发送，可取消重选', (tester) async {
+      final bridge = _Bridge()
+        ..enableMemory = true
+        ..alreadyReferenced = true;
+      await repeat(tester, bridge);
+      bridge.revision = 4;
+      await _send(tester, '你这工具记忆在哪里？');
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(bridge.requests('acpPrompt'), isEmpty);
+      expect(bridge.committedPicks, isEmpty);
+      await _tap(tester, find.text(tr.clearRepeat));
+      expect(find.text(tr.clearRepeat), findsNothing);
+    });
+
+    testWidgets('私密指令优先于手选引用', (tester) async {
+      final bridge = _Bridge()
+        ..enableMemory = true
+        ..alreadyReferenced = true;
+      await repeat(tester, bridge);
+      await _send(tester, '本轮无痕，工具');
+      expect(bridge.requests('acpPrompt').single.arguments['memory'], isNull);
+      expect(bridge.requests('acpPrompt').single.arguments['memoryScope'], isNull);
+      bridge.finish();
+      await tester.pumpAndSettle();
+      expect(bridge.memoryEvents, isNot(contains('learn')));
+    });
+
+    testWidgets('执行中明确禁用再次引用，显示动作和等待进度', (tester) async {
+      final b = _Bridge()
+        ..enableMemory = true
+        ..alreadyReferenced = true;
+      await b.launch(tester);
+      await _send(tester, '执行');
+      b.update('tool_call', {'title': '查询文件', 'toolCallId': 'abc'});
+      await tester.pump();
+      expect(find.textContaining('第 1 步 · 查询文件'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '你这工具记忆在哪里');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      await tester.tap(find.text(tr.reuse));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text(tr.reusePaused), findsOneWidget);
+      expect(tester.widget<TextButton>(find.widgetWithText(TextButton, tr.reuse).last).onPressed, isNull);
+      Navigator.of(tester.element(find.text(tr.reusePaused))).pop();
+      b.finish();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('长按文字保存选区，编辑不覆盖草稿或直接发送', (tester) async {
+      final b = _Bridge()..enableMemory = true;
+      await b.launch(tester);
+      await _send(tester, '我的手机偏好');
+      b.finish();
+      await tester.pumpAndSettle();
+      await tester.longPress(find.text('我的手机偏好'));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text(tr.saveSelection));
+      expect(find.text(tr.addMemory), findsOneWidget);
+      await _tap(tester, find.text(tr.cancel));
+      await tester.enterText(find.byType(TextField), '原草稿');
+      await _tap(tester, find.byTooltip(tr.msgMenu).first);
+      await _tap(tester, find.text(tr.editAgain));
+      await _tap(tester, find.text(tr.appendText));
+      expect(_input(tester), '原草稿\n我的手机偏好');
+      expect(b.requests('acpPrompt'), hasLength(1));
+    });
+
+    testWidgets('本地回看记录仅保存标识，按轮区分记忆来源和候选', (tester) async {
+      final b = _Bridge()..enableMemory = true;
+      await b.launch(tester);
+      await _send(tester, '我的手机偏好');
+      b.update('agent_message_chunk', {
+        'messageId': 'm100',
+        'content': {'text': '已完成啦'},
+      });
+      b.update('usage_update', {
+        '_meta': {'codebuddy.ai/requestCredits': 3.25},
+      });
+      b.finish();
+      await tester.pumpAndSettle();
+      final log = b.store['activity.fake-owner']!;
+      expect(log, isNot(contains('我的手机偏好')));
+      expect(log, isNot(contains('模拟记忆')));
+      expect(log, isNot(contains('已完成啦')));
+      await _tap(tester, find.byTooltip(tr.memoryReceipt));
+      expect(find.text(tr.memoryAuto), findsOneWidget);
+      expect(find.text(tr.memoryToolRead), findsOneWidget);
+      expect(find.text(tr.pendingThisTurn('1')), findsOneWidget);
+      expect(find.text(tr.receiptTokens('63')), findsOneWidget);
+      expect(
+        jsonDecode(b.requests('memCall').last.arguments['args'])['turnId'],
+        b.requests('acpPrompt').last.arguments['memoryScope']['turnId'],
+      );
+    });
+
+    testWidgets('重启后按会话恢复积分、回看入口和置顶', (tester) async {
+      final b = _Bridge()
+        ..restoredResult = true
+        ..session = 'new';
+      b.store['activity.fake-owner'] = jsonEncode({
+        'pins': ['new'],
+        'opened': {},
+        'rows': [
+          {'t': 1, 'sid': 'new', 'c': 15.49, 'message': 'reply80', 'turnId': 't_123'},
+          {'t': 2, 'sid': 'else', 'c': 1000},
+        ],
+      });
+      _Client.replayReply = true;
+      addTearDown(() => _Client.replayReply = false);
+      await b.launch(tester);
+      expect(find.text(tr.chatCredits('15.49')), findsOneWidget);
+      expect(find.textContaining(tr.turnCredits('15.49')), findsOneWidget);
+      expect(find.byTooltip(tr.memoryReceipt), findsOneWidget);
+      await _tap(tester, find.byTooltip(tr.menu));
+      await _tap(tester, find.text(tr.chats));
+      expect(find.byTooltip(tr.unpin), findsOneWidget);
+    });
+
+    testWidgets('搜索、置顶、草稿和会话详情', (tester) async {
+      final b = _Bridge();
+      await b.launch(tester);
+      await tester.enterText(find.byType(TextField), '草稿内容');
+      await _tap(tester, find.byTooltip(tr.menu));
+      await _tap(tester, find.text(tr.chats));
+      expect(find.textContaining(tr.chatDraft), findsWidgets);
+      await tester.enterText(find.byType(TextField).last, '另一');
+      await tester.pumpAndSettle();
+      expect(find.text('原对话'), findsNothing);
+      await _tap(tester, find.byTooltip(tr.pin));
+      expect(b.store['activity.fake-owner'], contains('"pins":["new"]'));
+      await _tap(tester, find.byTooltip(tr.chatInfo));
+      expect(find.text('ID  new'), findsOneWidget);
+    });
+
+    for (final code in ['zh', 'en', 'ja', 'ko']) {
+      for (final scale in [1.0, 1.3]) {
+        testWidgets('$code $scale 四种键盘高度保留聊天区、记忆、附件和停止按钮', (tester) async {
+          languages.apply(code, const []);
+          final b = _Bridge()..enableMemory = true;
+          await b.launch(tester);
+          await _send(tester, '测试');
+          b.update('usage_update', {
+            'used': 91,
+            'size': 100,
+            '_meta': {'codebuddy.ai/requestCredits': 15.49},
+          });
+          b.finish();
+          await tester.pumpAndSettle();
+          await _tap(tester, find.byTooltip(tr.addAttachment));
+          await tester.enterText(find.byType(TextField), '测试\n第二行');
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pumpAndSettle();
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          for (final height in [420.0, 376.0, 360.0, 320.0]) {
+            tester.view.viewInsets = FakeViewPadding(bottom: 800 - height);
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            expect(tester.getSize(find.byType(ListView).first).height, greaterThan(70));
+            expect(find.text('91%'), findsOneWidget);
+            expect(find.text(tr.attachmentsCount('1')), findsOneWidget);
+            expect(find.text(tr.compactMemory('1')), findsOneWidget);
+          }
+          await _tap(tester, find.byKey(const ValueKey('context-chip')));
+          expect(find.text(tr.compact), findsOneWidget);
+          expect(find.text(tr.newChat), findsOneWidget);
+          Navigator.of(tester.element(find.text(tr.newChat))).pop();
+          await tester.pumpAndSettle();
+          await _tap(tester, find.text(tr.attachmentsCount('1')));
+          expect(find.text(_file), findsOneWidget);
+          await _tap(tester, find.byTooltip(tr.delete));
+          expect(find.text(tr.attachmentsCount('1')), findsNothing);
+          await _send(tester);
+          await tester.pump();
+          await tester.enterText(find.byType(TextField), '新草稿');
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(find.byTooltip(tr.stopReply).hitTestable(), findsOneWidget);
+          expect(tester.getSize(find.byType(ListView).first).height, greaterThan(60));
+          b.finish();
+          await tester.pumpAndSettle();
+        });
+      }
+    }
   });
 
   group('localization', () {

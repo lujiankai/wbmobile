@@ -118,6 +118,7 @@ Future<void> showMemRefSheet(
   required MemSelection sel,
   required String projectName,
   required ValueChanged<String> onRemove,
+  bool busy = false,
   ValueChanged<String>? onRepeat,
   required VoidCallback onSkipTurn,
   required VoidCallback onPickProject,
@@ -131,6 +132,7 @@ Future<void> showMemRefSheet(
       sel: sel,
       projectName: projectName,
       onRemove: onRemove,
+      busy: busy,
       onRepeat: onRepeat,
       onSkipTurn: onSkipTurn,
       onPickProject: onPickProject,
@@ -143,6 +145,7 @@ class _MemRefSheet extends StatefulWidget {
     required this.sel,
     required this.projectName,
     required this.onRemove,
+    required this.busy,
     required this.onRepeat,
     required this.onSkipTurn,
     required this.onPickProject,
@@ -151,6 +154,7 @@ class _MemRefSheet extends StatefulWidget {
   final MemSelection sel;
   final String projectName;
   final ValueChanged<String> onRemove;
+  final bool busy;
   final ValueChanged<String>? onRepeat;
   final VoidCallback onSkipTurn;
   final VoidCallback onPickProject;
@@ -249,7 +253,7 @@ class _MemRefSheetState extends State<_MemRefSheet> {
                         ),
                       ),
                   if (widget.sel.previous.isNotEmpty && widget.onRepeat != null) ...[
-                    Text(tr.reuseCostHelp,
+                    Text(widget.busy ? tr.reusePaused : tr.reuseCostHelp,
                         style: TextStyle(color: Wb.dim, fontSize: 11.5)),
                     for (final it in widget.sel.previous)
                       ListTile(
@@ -258,7 +262,7 @@ class _MemRefSheetState extends State<_MemRefSheet> {
                         title: Text(it.summary, style: TextStyle(color: Wb.text, fontSize: 12.5)),
                         subtitle: Text(tr.standaloneCost(it.repeatCost.toString())),
                         trailing: TextButton(
-                          onPressed: widget.sel.remaining < it.repeatCost ? null : () {
+                          onPressed: widget.busy || widget.sel.remaining < it.repeatCost ? null : () {
                             Navigator.of(context).pop();
                             widget.onRepeat!(it.id);
                           },

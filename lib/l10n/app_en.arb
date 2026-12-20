@@ -1877,5 +1877,96 @@
         "type": "String"
       }
     }
+  },
+  "msgMenu": "Message actions",
+  "copyAllText": "Copy full text",
+  "copySource": "Copy Markdown",
+  "copyCode": "Copy code",
+  "shareMessage": "Share",
+  "editAgain": "Edit again",
+  "selectMessage": "Select text",
+  "saveSelection": "Remember selection",
+  "saveMessage": "Remember message",
+  "insertDraft": "Append to the current draft?",
+  "appendText": "Append text",
+  "copyAddress": "Copy URL",
+  "visitWebsite": "Open external link",
+  "uiFailed": "Action failed. Try again.",
+  "findChat": "Search chat titles",
+  "chatDraft": "Draft",
+  "noChatsFound": "No matching chats",
+  "chatInfo": "Chat details",
+  "lastUsedAt": "Last used {p1}",
+  "@lastUsedAt": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "chatLog": "Local chat activity",
+  "localBill": "Only usage reported to this device is included.",
+  "unknownUsage": "No credit data",
+  "memoryReceipt": "Memory activity",
+  "memoryAuto": "Added automatically",
+  "memoryOmitted": "Already in context",
+  "memoryInactiveTurn": "Smart memory skipped",
+  "memoryNoHits": "No memories added or read",
+  "memoryRedacted": "Memory changed or unavailable",
+  "pendingThisTurn": "Still pending from this turn {p1}",
+  "@pendingThisTurn": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "receiptTokens": "About {p1} memory tokens this turn",
+  "@receiptTokens": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "reusePaused": "Reuse after the current task ends",
+  "clearRepeat": "Cancel reuse",
+  "reviewRepeat": "Selection expired. Clear it and select again.",
+  "timeWaiting": "Waiting {p1}s",
+  "@timeWaiting": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "contextDetails": "Context and usage",
+  "attachmentsCount": "Files {p1}",
+  "@attachmentsCount": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "compactMemory": "Memory {p1}",
+  "@compactMemory": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "memoryPaused": "Memory off",
+  "taskStep": "Step {p1} · {p2}",
+  "@taskStep": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
   }
 }

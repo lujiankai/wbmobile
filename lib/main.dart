@@ -7,9 +7,11 @@ import 'package:flutter/services.dart';
 import 'l10n/generated/app_localizations.dart';
 import 'wb/acp.dart';
 import 'wb/chat_input.dart';
+import 'wb/chat_activity.dart';
 import 'wb/context_usage.dart';
 import 'wb/language.dart';
 import 'wb/md.dart';
+import 'wb/message_actions.dart';
 import 'wb/memory.dart';
 import 'wb/memory_ui.dart';
 import 'wb/native_messages.dart';
@@ -219,6 +221,11 @@ class Msg {
   /// 这一轮注入时引用的记忆（摘要 / 预计 token / 命中原因），消息气泡下方的小条用
   List<MemPick> memoryRefs = const [];
   int memoryTokens = 0;
+  Map<String,dynamic>? receipt;
+  String requestId = '';
+  String messageId = '';
+  DateTime? lastProgress;
+  String model = '';
   bool get streaming => role == 'bot' && !replayed && ms == 0;
 
   Tool addTool(Map update) {
@@ -237,10 +244,10 @@ double? pickCredits(Object? meta) {
   if (meta is! Map) return null;
   final raw = meta['codebuddy.ai/requestCredits'];
   if (raw == null) return null;
-  if (raw is num) return raw.toDouble();
+  if (raw is num) return raw.isFinite && raw>=0 ? raw.toDouble():null;
   if (raw is String) {
     final v = double.tryParse(raw.trim());
-    return v;
+    return v!=null && v.isFinite && v>=0?v:null;
   }
   if (raw is Map) {
     var sum = 0.0;
@@ -251,7 +258,7 @@ double? pickCredits(Object? meta) {
         any = true;
       }
     }
-    return any ? sum : null;
+    return any && sum.isFinite && sum>=0 ? sum : null;
   }
   return null;
 }
@@ -378,12 +385,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool get _ready => !_preparing && !_restarting && !_starting && !_needLogin && _err == null &&
       !_switching && !_sessionDeleted && (_bus.sessionId?.isNotEmpty ?? false);
   final _drafts = <String, ChatDraft>{};
+  final _activity = ChatActivity();
   final _costs = <String, double>{};
   final _contexts = <String, ContextUsage>{};
   ChatDraft? _inFlight;
   final _failedDrafts = <String, ChatDraft>{};
   ChatDraft get _draft => ChatDraft(_input.text, _attach,
-      skipMemory: _mem.skipTurn, excludedMemories: _mem.excluded, experienceId: _experienceId);
+      repeat: _mem.repeat, skipMemory: _mem.skipTurn, excludedMemories: _mem.excluded, experienceId: _experienceId);
   void _notice(String text) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -457,6 +465,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   List<Map<String, dynamic>> _projects = const [];
   Timer? _memTimer;
   int _memSeq = 0;
+  int? _failedPreviewVersion;
   /// 上一轮的工具摘要（只在下一句用户消息时用于「成功证据」规则，用完即弃）
   Map<String, dynamic>? _lastTurnInfo;
   /// 当前这一轮用户原话（_finishTurn 记 _lastTurnInfo 的 goal 用）
@@ -484,6 +493,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _sub?.cancel();
     _bus.dispose();
     _input.removeListener(_onInputChanged);
+    _composeFocus.dispose();
     _input.dispose();
     _scroll.removeListener(_onScroll);
     _scroll.dispose();
@@ -548,6 +558,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (mounted) setState(() => _env = {..._env, ...live});
       } catch (_) {}
       if (!mounted) return;
+      await _loadUsage();
+      await _refreshOwner();
+      if (!mounted) return;
       var restoreHistory = false;
       if (reconnect || _bus.sessionId != null) {
         await _bus.reconnect();
@@ -565,7 +578,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           if (answered is List) _permissionIds.addAll(answered.whereType<String>());
           _lastToolCallId = (state['acpLastToolId'] ?? '').toString();
           final started = state['acpStartedAt'];
+          final memoryTurn=state['acpMemoryTurn'];
           final bot = Msg(role: 'bot')
+            ..receipt = memoryTurn is String && memoryTurn.isNotEmpty ? {
+              'sid':_bus.sessionId,'turnId':memoryTurn,'project':state['acpMemoryProject']??'',
+            }:null
             ..t0 = started is int && started > 0
                 ? DateTime.fromMillisecondsSinceEpoch(started) : DateTime.now();
           setState(() {
@@ -579,10 +596,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (_bus.sessionId?.isNotEmpty != true) throw Exception(tr.chatConnectionFailed);
       await _loadModels();
       await _loadConfigOptions();
-      await _loadUsage();
       await _loadMemPrefs();
-      await _refreshOwner();
+      if (_ownerId == null) await _refreshOwner();
       await _loadMemSession();
+      if (mounted && !_scopeConflict) {
+        setState(() => _restoreActivity(_bus.sessionId!, _msgs));
+      }
       if (mounted && restoreHistory && !_scopeConflict && _ownerId != null && _msgs.isEmpty) {
         final id = _bus.sessionId!;
         try {
@@ -593,6 +612,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           if (mounted && _bus.sessionId == id && _msgs.isEmpty) {
             setState(() {
               _msgs.addAll(messages);
+              _restoreActivity(id,messages);
               if (percent != null) _contexts.putIfAbsent(id, ContextUsage.new).report(percent);
             });
           }
@@ -608,6 +628,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         setState(() {
           _needLogin = true;
           _ownerId = null;
+          _activity.restore(null);
+          _sessionCredits=0;
+          _costs.clear();
+          _drafts.clear();
+          _failedDrafts.clear();
           _contexts.clear();
           _mem.reset();
           _recentLearn.clear();
@@ -781,12 +806,114 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
+  void _saveActivity() {
+    final owner = _ownerId;
+    if (owner != null && !_scopeConflict) unawaited(kvSet('activity.$owner', _activity.encode()));
+  }
+
+  void _recordTurn(Msg bot) {
+    final sid = _bus.sessionId;
+    if (sid == null || _ownerId == null || _scopeConflict) return;
+    final entry = <String, dynamic>{
+      'sid': sid,
+      't': DateTime.now().millisecondsSinceEpoch,
+      'm': bot.model.isEmpty ? _modelId : bot.model,
+      if (bot.requestId.isNotEmpty) 'request': bot.requestId,
+      if (bot.messageId.isNotEmpty) 'message': bot.messageId,
+      if (bot.credits != null) 'c': bot.credits,
+      ...?bot.receipt,
+    };
+    final fresh = _activity.add(entry);
+    _activity.touch(sid);
+    _saveActivity();
+    if (fresh && (bot.credits ?? 0) > 0) _logUsage(bot.credits!, entry['m']);
+  }
+
+  void _restoreActivity(String sid, List<Msg> messages) {
+    final rows = _activity.forChat(sid);
+    final requests = {
+      for (final r in rows)
+        if (r['request'] != null) r['request']: r,
+    };
+    final replies = {
+      for (final r in rows)
+        if (r['message'] != null) r['message']: r,
+    };
+    final seen = <Activity>{};
+    var replayCost = 0.0;
+    for (final msg in messages.reversed) {
+      if (msg.role != 'bot') continue;
+      final row = requests[msg.requestId] ?? replies[msg.messageId];
+      if (row != null && seen.add(row)) {
+        if (row['turnId'] != null || row['skip'] == true) msg.receipt = row;
+        msg.credits ??= (row['c'] as num?)?.toDouble();
+      }
+      replayCost += msg.credits ?? 0;
+    }
+    // A replay can omit turns, and older engines omit identifiers. Never sum overlapping snapshots.
+    final local = _activity.total(sid);
+    _sessionCredits = [replayCost, local, _costs[sid] ?? 0.0].reduce((a, b) => a > b ? a : b);
+    _activity.touch(sid);
+    _saveActivity();
+  }
+
+  Future<void> _viewReceipt(Activity entry) async {
+    final owner = _ownerId;
+    if (owner == null || _scopeConflict || entry['sid'] != _bus.sessionId) {
+      _notice(tr.memoryOffline);
+      return;
+    }
+    await wbSheet(context, tr.memoryReceipt, MemoryReceipt(entry: entry, owner: owner));
+  }
+
+  Future<void> _showActivity() async {
+    final sid = _bus.sessionId;
+    if (sid == null) return;
+    final records = _activity.forChat(sid).toList();
+    var count = 30;
+    await wbSheet(
+      context,
+      tr.chatLog,
+      StatefulBuilder(
+        builder: (ctx, update) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(_sessionCredits > 0 ? tr.chatCredits(fmtCredits(_sessionCredits)) : tr.unknownUsage),
+            Text(tr.localBill, style: TextStyle(color: Wb.dim, fontSize: 12)),
+            for (final r in records.take(count))
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  r['c'] == null ? tr.unknownUsage : tr.turnCredits(fmtCredits((r['c'] as num).toDouble())),
+                ),
+                subtitle: Text([shortDate(context, r['t']), r['m'] ?? ''].join(' · ')),
+                trailing: r['turnId'] == null && r['skip'] != true
+                    ? null
+                    : IconButton(
+                        tooltip: tr.memoryReceipt,
+                        icon: const Icon(Icons.psychology_outlined),
+                        onPressed: () => _viewReceipt(r),
+                      ),
+              ),
+            if (count < records.length)
+              IconButton(
+                onPressed: () => update(() => count += 30),
+                tooltip: MaterialLocalizations.of(ctx).nextPageTooltip,
+                icon: const Icon(Icons.expand_more),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// 一轮结束时记一条流水（按轮记，不按事件记，否则同一轮会被重复计）
-  void _logUsage(double credits) {
+  void _logUsage(double credits, String model) {
     final rec = <String, dynamic>{
       't': DateTime.now().millisecondsSinceEpoch,
       'c': credits,
-      'm': _modelId,
+      'm': model,
+      'owner': _ownerId,
     };
     _usage.add(rec);
     if (_usage.length > 2000) _usage.removeRange(0, _usage.length - 2000);
@@ -860,7 +987,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (_observedInput == _input.text) return;
     _observedInput = _input.text;
     _experienceId = '';
-    final hadSelection = _mem.selection != null;
+    final hadSelection = _mem.selection != null || _mem.repeat.isNotEmpty || _mem.skipTurn;
+    final text = _input.text.trim();
+    if (text.isEmpty || text.startsWith('/') || _privateTurn.hasMatch(text)) {
+      _mem.repeat.clear();
+    }
     _mem.inputChanged();
     if (hadSelection && mounted) setState(() {});
     _scheduleMemPreview();
@@ -907,15 +1038,22 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         lastQuery: _recentLearn.isEmpty ? '' : _recentLearn.last,
         experienceId: _experienceId,
         excluded: _mem.excluded.toList(),
-        repeat: _mem.repeat.toList(),
+        repeat: _mem.repeat.keys.toList(),
       ).timeout(const Duration(milliseconds: 1500));
       if (!mounted || seq != _memSeq || !_memEnabled || _scopeConflict) return;
       final sel = MemSelection.fromJson(r,
           inputVersion: ver, sessionId: sid, ownerId: owner, projectId: _projectId);
       if (!_mem.accept(sel)) return;
-      setState(() {});
+      setState(() => _failedPreviewVersion = null);
     } catch (_) {
-      if (mounted && _preparing && seq == _memSeq) _notice(tr.memoryLookupFailed);
+      if (mounted && seq == _memSeq) {
+        if (_mem.repeat.isNotEmpty && _mem.inputVersion==ver) {
+          setState(() => _failedPreviewVersion = ver);
+          _notice(tr.reviewRepeat);
+        } else if (_preparing) {
+          _notice(tr.memoryLookupFailed);
+        }
+      }
 
     }
   }
@@ -964,6 +1102,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (!mounted || rest != _rest) return;
     if (owner != _ownerId) {
       setState(() {
+        _activity.restore(null);
+        _costs.clear();
+        _sessionCredits=0;
         if (_ownerId != null) _contexts.clear();
         _ownerId = owner;
         _recentLearn.clear();
@@ -974,6 +1115,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _projects = const [];
         _mem.reset(sessionId: _bus.sessionId, ownerId: owner, projectId: '');
       });
+      if (owner!=null) {
+        final raw = await kvGet('activity.$owner');
+        if (mounted && _ownerId==owner) setState(()=>_activity.restore(raw));
+      }
     }
   }
 
@@ -1225,6 +1370,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() {
       _memRequested = on;
       _memEnabled = false;
+      _mem.repeat.clear();
       _memSeq++;
       _mem.inputChanged();
     });
@@ -1238,6 +1384,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       context,
       sel: sel,
       projectName: _projectName,
+      busy: _busy,
       onRepeat: (id) async {
         if (!mounted || !_ready || _busy || !_memEnabled ||
             _mem.selection?.previous.any((it) => it.id == id) != true) {
@@ -1247,7 +1394,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         final version = _mem.inputVersion;
         await _refreshMemPreview();
         if (!mounted || version != _mem.inputVersion) return;
-        if (_mem.selection?.items.any((it) => it.id == id && it.repeated) != true) {
+        if (!_mem.repeatValid) {
           setState(() => _mem.repeat.remove(id));
           _notice(tr.repeatFailed);
           _scheduleMemPreview();
@@ -1266,14 +1413,84 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _messageMenu(Msg message) async {
+    final user = message.role == 'user';
+    final sid = _bus.sessionId;
+    final choice = await chooseMessageAction(context, user: user);
+    if (!mounted || choice == null || sid != _bus.sessionId) return;
+    final source = message.text;
+    final text = user || !WbMd.looksLikeMd(source) ? source : WbMd.plain(source);
+    switch (choice) {
+      case 'remember':
+        await _rememberFromMessage(message, text);
+      case 'select':
+        await wbSheet(
+          context,
+          tr.selectMessage,
+          SelectableText(
+            text,
+            contextMenuBuilder: (ctx, state) => selectionToolbar(
+              ctx,
+              state,
+              (part) {
+                Navigator.pop(ctx);
+                _rememberFromMessage(message, part);
+              },
+              () {
+                Navigator.pop(ctx);
+                _messageMenu(message);
+              },
+            ),
+          ),
+        );
+      case 'edit':
+        if (!_ready) {
+          _notice(tr.chatNotReady);
+          return;
+        }
+        if (!_draft.isEmpty) {
+          final append = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text(tr.insertDraft),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr.cancel)),
+                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr.appendText)),
+              ],
+            ),
+          );
+          if (append != true || !mounted || sid != _bus.sessionId || !_ready) return;
+        }
+        final updated = _input.text.isEmpty ? source : '${_input.text}\n$source';
+        _input.value = TextEditingValue(
+          text: updated,
+          selection: TextSelection.collapsed(offset: updated.length),
+        );
+        _composeFocus.requestFocus();
+      case 'source':
+        await messageAction(context, 'copy', source);
+      default:
+        await messageAction(context, choice, text);
+    }
+  }
+
+  Widget _messageButton(Msg message) => IconButton(
+    tooltip: tr.msgMenu,
+    visualDensity: VisualDensity.compact,
+    constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+    padding: EdgeInsets.zero,
+    icon: Icon(Icons.more_horiz, size: 18, color: Wb.dim),
+    onPressed: () => _messageMenu(message),
+  );
+
   /// 长按用户消息 → 「记住」：预填原文，选类型/范围后存进本机记忆库。
-  Future<void> _rememberFromMessage(Msg m) async {
+  Future<void> _rememberFromMessage(Msg m, [String? selected]) async {
     final owner = _ownerId;
     if (owner == null) {
       _notice(tr.noAccountSave);
       return;
     }
-    final text = m.text.trim();
+    final text = (selected ?? m.text).trim();
     final ok = await showMemoryEditDialog(
       context,
       ownerId: owner,
@@ -1367,6 +1584,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
     // ---- 智能记忆：发送前冻结本次选择，核对账号 / 项目 / 会话 / 输入版本 / 记忆版本。
     // 任何一项在异步过程中变了 → 放弃注入（并回滚刚写的记录），绝不把旧范围的记忆带出去。
+    Activity? receipt;
     Map<String, dynamic>? memoryScope;
     String memBlock = '';
     var memPicks = const <MemPick>[];
@@ -1376,7 +1594,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final project0 = _projectId;
     final version = _mem.inputVersion;
     final requestedExperience = _experienceId;
-    final requestedRepeat = Set<String>.of(_mem.repeat);
+    final requestedRepeat = Set<String>.of(_mem.repeat.keys);
     final skip = _mem.skipTurn || _privateTurn.hasMatch(text);
     if (!isCmd && (requestedExperience.isNotEmpty || requestedRepeat.isNotEmpty) &&
         (skip || !_memEnabled || owner0 == null || owner0.isEmpty)) {
@@ -1407,6 +1625,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (!valid()) return false;
         final turnId = 't_${DateTime.now().microsecondsSinceEpoch}';
         final sel = _mem.selection;
+        if(sel!=null && sel.eligible) {
+          receipt={
+            'turnId':turnId,'sid':sid0,'project':project0,
+            if(sel.previous.isNotEmpty)'omitted':[for(final p in sel.previous){'id':p.id,'revision':p.revision}],
+          };
+        }
+        if (!_mem.repeatValid) {
+          _notice(tr.reviewRepeat);
+          return false;
+        }
         if (sel != null && sel.eligible && sel.stillValid(
             inputVersion: version, sessionId: sid0, ownerId: owner0, projectId: project0)) {
           // 仅在本机通道传递授权范围，不进入发给模型的内容。
@@ -1504,6 +1732,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
     final bot = Msg(role: 'bot')
       ..t0 = DateTime.now()
+      ..model = _modelId
+      ..receipt = skip && _memEnabled && !command ? {'skip':true,'sid':sid0}:receipt
       ..isCmd = command
       ..manualCompact = text == '/compact' || text.startsWith('/compact ');
     setState(() {
@@ -1607,6 +1837,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   void _restoreDraftMemory(ChatDraft? draft) {
     _mem.inputChanged();
+    _mem.repeat..clear()..addAll(draft?.repeat ?? const {});
     _mem.skipTurn = draft?.skipMemory ?? false;
     _mem.excluded
       ..clear()
@@ -1651,6 +1882,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (fr.isNotEmpty) {
           final request = acpId(m, 'requestId');
           out.add(Msg(role: 'bot', text: fr)
+            ..requestId=request
+            ..credits=pickCredits(m['_meta'])
             ..replayed = true
             ..stopped = stopped.contains('r:$request') ||
                 m['stopReason'] == 'cancelled' || m['stopReason'] == 'canceled');
@@ -1664,6 +1897,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _drafts.remove(id);
     _failedDrafts.remove(id);
     _costs.remove(id);
+    _activity.remove(id);
+    _saveActivity();
     _contexts.remove(id);
     if (id != _bus.sessionId || !mounted) return;
     setState(() {
@@ -1714,7 +1949,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           _contexts.putIfAbsent(next, ContextUsage.new).report(percent);
         }
         _loadDraft(_drafts.remove(next));
-        _sessionCredits = _costs.remove(next) ?? 0;
+        _restoreActivity(next,out);
         _lastToolCallId = '';
         _stickBottom = true;
         _trajectory = false;
@@ -1755,6 +1990,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   ///   3) 纯摘要的消息整条不显示（那是给模型看的，不是给用户看的）。
   (List<Msg>, int?) _msgsFromReplay(List<Map<String, dynamic>> evs, Set<String> stopped) {
     final lastReplies = <String, Msg>{};
+    final costs = <String,double>{};
+    double? anonymousCost;
+    Msg? turnReply;
+    void closeTurn(){
+      if(anonymousCost!=null && turnReply!=null) turnReply!.credits=anonymousCost;
+      anonymousCost=null;
+      turnReply=null;
+    }
     Msg? lastReply;
     int? percent;
     final tools = <String, Tool>{};
@@ -1782,7 +2025,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
       if (t == 'usage_update') {
         percent = contextPercent(u) ?? percent;
+        final amount=pickCredits(u['_meta']);
+        final request=acpId(u,'requestId');
+        if(amount!=null){
+          if(request.isEmpty){anonymousCost=amount;}
+          else {costs[request]=amount;}
+        }
       } else if (t == 'user_message_chunk') {
+        closeTurn();
         if (txt.trim().isEmpty) continue;
         lastReply = null;
         slot('user', mid).text += txt;
@@ -1804,7 +2054,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (mid.isNotEmpty && stopped.contains('m:$mid')) m.stopped = true;
         lastReply = m;
         final request = acpId(u, 'requestId');
-        if (request.isNotEmpty) lastReplies[request] = m;
+        turnReply=m;
+        m.messageId=mid;
+        if(request.isNotEmpty) {
+          m.requestId=request;
+          lastReplies[request] = m;
+        }
       } else if (t == 'session_end' &&
           (u['stopReason'] == 'cancelled' || u['stopReason'] == 'canceled')) {
         final request = acpId(u, 'requestId');
@@ -1818,6 +2073,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
     }
 
+    closeTurn();
+    for(final entry in costs.entries){
+      lastReplies[entry.key]?.credits=entry.value;
+    }
     for (final entry in lastReplies.entries) {
       if (stopped.contains('r:${entry.key}')) entry.value.stopped = true;
     }
@@ -1911,7 +2170,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (bot.ms == 0 && bot.t0 != null) {
         bot.ms = DateTime.now().difference(bot.t0!).inMilliseconds.clamp(1, 1 << 31);
       }
-      if (bot.credits != null && bot.credits! > 0) _logUsage(bot.credits!);
+      if(unsent) bot.receipt=null;
+      if(!unsent) _recordTurn(bot);
       _busy = false;
       _stopping = false;
       _active = null;
@@ -2083,6 +2343,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
 
     final bot = _active;
+    if(e.sessionId.isNotEmpty && e.sessionId!=_bus.sessionId)return;
+    if(bot!=null){
+      final request=acpId(u,'requestId');
+      if(request.isNotEmpty)bot.requestId=request;
+      if(t=='agent_message_chunk' && acpId(u,'messageId').isNotEmpty)bot.messageId=acpId(u,'messageId');
+      if(t=='agent_message_chunk'||t=='agent_thought_chunk'||t=='tool_call'||t=='tool_call_update') {
+        bot.lastProgress=DateTime.now();
+      }
+    }
     if (t == 'usage_update') {
       final sid = _bus.sessionId;
       if (sid == null || (e.sessionId.isNotEmpty && e.sessionId != sid)) return;
@@ -2278,11 +2547,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     });
   }
 
+  double? _chatHeight;
+
   Widget _chatWithJump() {
     return Stack(
       fit: StackFit.expand,
       children: [
-        _chatView(),
+        LayoutBuilder(builder:(_,size){
+          // Keyboard and draft rows change the viewport independently of stream events.
+          if (_chatHeight!=size.maxHeight && _stickBottom) _toBottom();
+          _chatHeight=size.maxHeight;
+          return _chatView();
+        }),
         if (!_stickBottom && _msgs.isNotEmpty)
           Positioned(
             bottom: 10,
@@ -2303,6 +2579,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     Localizations.localeOf(context); // Rebuild in place on a language change, keeping the chat and draft.
     final usage = _contexts[_bus.sessionId];
+    final available = MediaQuery.sizeOf(context).height - MediaQuery.viewInsetsOf(context).bottom -
+        MediaQuery.paddingOf(context).vertical;
+    final compact = available<550 || MediaQuery.viewInsetsOf(context).bottom>0;
     final canAct = _ready && !_busy && !_stopping && !_uploading;
     return Scaffold(
       drawer: _drawer(),
@@ -2312,7 +2591,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _topBar(),
             if (_busy) _runIsland(),
             if (_switching) const LinearProgressIndicator(minHeight: 2),
-            if (usage != null && usage.visible && !_switching && !_starting &&
+            if (!compact && usage != null && usage.visible && !_switching && !_starting &&
                 !_needLogin && _err == null && !_sessionDeleted)
               ContextNotice(
                 percent: usage.percent,
@@ -2347,7 +2626,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             if (_sessionDeleted && !_switching)
               TextButton(onPressed: _openSession, child: Text(tr.deletedStartNew))
             else if (!_starting && !_needLogin && _err == null)
-              _composer(),
+              _composer(compact, available),
           ],
         ),
       ),
@@ -2360,6 +2639,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     await wbSheet(context, tr.chats, SessionsPanel(
       rest: rest,
       currentId: _bus.sessionId,
+      activity:_ownerId==null?null:_activity,
+      onSave:_saveActivity,
+      drafts:{..._drafts.keys,..._failedDrafts.keys,if(!_draft.isEmpty && _bus.sessionId!=null)_bus.sessionId!},
       onPick: _openSession,
       onDeleted: _onSessionDeleted,
     ));
@@ -2449,9 +2731,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               Navigator.pop(context);
               await _compactContext();
             }),
+            item(Icons.receipt_long_outlined,tr.chatLog,(){
+              Navigator.pop(context);
+              _showActivity();
+            }),
             item(Icons.donut_small_outlined, tr.usage, () async {
               Navigator.pop(context);
-              await wbSheet(context, tr.creditUsage, UsagePanel(usage: _usage));
+              await wbSheet(context, tr.creditUsage, UsagePanel(usage: _usage.where((r)=>r['owner']==null || r['owner']==_ownerId).toList()));
             }),
             ListTile(
               key: const ValueKey('language-menu'),
@@ -2498,11 +2784,98 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   /// 输入框上方那一条：左边当前模型（点开可切），右边本次会话消耗
-  Widget _statusRow() => LayoutBuilder(
-    builder: (_, constraints) => _statusContent(constraints.maxWidth),
+  Future<void> _contextSheet() async {
+    final pct = _contexts[_bus.sessionId]?.percent;
+    final canAct = _ready && !_busy && !_stopping && !_uploading;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      backgroundColor: Wb.surface,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                pct == null ? tr.contextDetails : tr.contextUsed(pct.toString()),
+                style: TextStyle(fontWeight: FontWeight.bold, color: Wb.text),
+              ),
+              const SizedBox(height: 10),
+              if (pct != null) LinearProgressIndicator(value: pct / 100, color: _contextColor(pct)),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  _sessionCredits > 0 ? tr.chatCredits(fmtCredits(_sessionCredits)) : tr.unknownUsage,
+                ),
+                subtitle: Text(tr.localBill),
+                trailing: const Icon(Icons.receipt_long_outlined),
+                onTap: () => Navigator.pop(ctx, 'activity'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.compress),
+                title: Text(tr.compact),
+                enabled: canAct && !_scopeConflict,
+                onTap: () => Navigator.pop(ctx, 'compact'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.add_comment_outlined),
+                title: Text(tr.newChat),
+                enabled: canAct,
+                onTap: () => Navigator.pop(ctx, 'new'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (action == 'activity') await _showActivity();
+    if (action == 'compact' && _canChangeSession()) await _compactContext();
+    if (action == 'new' && _canChangeSession()) await _openSession();
+  }
+
+  Color _contextColor(int pct) => pct >= 90
+      ? Wb.err
+      : pct >= 70
+      ? Wb.warn
+      : Wb.accent;
+
+  Widget _contextChip() {
+    final pct = _contexts[_bus.sessionId]?.percent;
+    final c = _contextColor(pct ?? 0);
+    return Tooltip(
+      message: tr.contextDetails,
+      child: InkWell(
+        key: const ValueKey('context-chip'),
+        onTap: _contextSheet,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 32, maxWidth: 54),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(color: c.withValues(alpha: .09), borderRadius: BorderRadius.circular(8)),
+          child: pct == null
+              ? Icon(Icons.donut_small_outlined, size: 16, color: c)
+              : FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '$pct%',
+                    style: TextStyle(fontWeight: FontWeight.w600, color: c, fontSize: 12),
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _statusRow(bool compact) => LayoutBuilder(
+    builder: (_, constraints) => _statusContent(constraints.maxWidth,compact),
   );
 
-  Widget _statusContent(double width) {
+  Widget _statusContent(double width,bool compact) {
     final rate = _models.isEmpty
         ? ''
         : _models
@@ -2510,10 +2883,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             .map(_modelRate)
             .firstWhere((e) => e.isNotEmpty, orElse: () => '');
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: EdgeInsets.only(bottom: compact ? 2 : 6),
       child: Row(
         children: [
-          Flexible(
+          Expanded(
             child: GestureDetector(
               onTap: _ready ? _openModelSheet : null,
               child: Container(
@@ -2525,7 +2898,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (width >= 340) ...[
+                    if (width >= 390 && !compact) ...[
                       Icon(Icons.auto_awesome, size: 12, color: Wb.accent),
                       const SizedBox(width: 5),
                     ],
@@ -2534,7 +2907,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: TextStyle(color: Wb.accent, fontSize: 11.5, fontWeight: FontWeight.w500)),
                     ),
-                    if (rate.isNotEmpty)
+                    if (!compact && rate.isNotEmpty)
                       ConstrainedBox(
                         constraints: BoxConstraints(maxWidth: width * .13),
                         child: FittedBox(fit: BoxFit.scaleDown, child: Text(' $rate',
@@ -2549,11 +2922,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           const SizedBox(width: 6),
           ConstrainedBox(constraints: BoxConstraints(maxWidth: width * .30),
               child: _modeChip()),
-          if (_sessionCredits > 0)
+          const SizedBox(width:5),
+          _contextChip(),
+          if (!compact && _sessionCredits > 0)
             Padding(
               padding: const EdgeInsets.only(left: 6),
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: width * .30),
+                constraints: BoxConstraints(maxWidth: width * .22),
                 child: Text(tr.chatCredits((fmtCredits(_sessionCredits)).toString()), maxLines: 2,
                     overflow: TextOverflow.ellipsis, style: TextStyle(color: Wb.dim, fontSize: 10.5)),
               ),
@@ -2635,15 +3010,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
               child: Row(
                 children: [
-                  Text(tr.chooseModel,
+                  Flexible(child: Text(tr.chooseModel,
                       style: TextStyle(
-                          color: Wb.text, fontSize: 14, fontWeight: FontWeight.w600)),
+                          color: Wb.text, fontSize: 14, fontWeight: FontWeight.w600))),
                   const Spacer(),
-                  Text(tr.availableCount(_models.length.toString()),
-                      style: TextStyle(color: Wb.dim, fontSize: 10.5)),
+                  Flexible(child:Text(tr.availableCount(_models.length.toString()),
+                      style: TextStyle(color: Wb.dim, fontSize: 10.5))),
                 ],
               ),
             ),
+            if(_sessionCredits>0) InkWell(onTap:_showActivity,
+              child:Text(tr.chatCredits(fmtCredits(_sessionCredits)),style:TextStyle(color:Wb.accent,fontSize:12))),
             Divider(height: 1, color: Wb.line),
             Expanded(
               child: ListView.builder(
@@ -2825,8 +3202,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final bot = _msgs.isEmpty ? null : _msgs.last;
     final steps = bot?.tools.length ?? 0;
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: Wb.surfaceHi,
         borderRadius: BorderRadius.circular(Wb.r12),
@@ -2840,8 +3217,31 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             child: CircularProgressIndicator(strokeWidth: 1.8, color: Wb.accent),
           ),
           const SizedBox(width: 10),
-          Expanded(child: Text(_islandText(steps), maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: Wb.text, fontSize: 12))),
+          Expanded(
+            flex: 3,
+            child: Tooltip(
+              message: _islandText(steps),
+              child: Text(
+                _islandText(steps),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Wb.text, fontSize: 12),
+              ),
+            ),
+          ),
+          if (bot?.t0 != null)
+            Expanded(
+              flex: 2,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: TaskClock(key: ObjectKey(bot), started: bot!.t0!, last: bot.lastProgress ?? bot.t0!),
+                ),
+              ),
+            ),
           GestureDetector(
             onTap: _stopping ? null : _stop,
             child: Container(
@@ -2851,8 +3251,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 borderRadius: BorderRadius.circular(7),
                 border: Border.all(color: Wb.line),
               ),
-              child: Text(tr.stop,
-                  style: TextStyle(color: Wb.dim, fontSize: 12)),
+              child: Text(tr.stop, style: TextStyle(color: Wb.dim, fontSize: 12)),
             ),
           ),
         ],
@@ -2868,7 +3267,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (steps == 0 || bot!.tools.every((tool) => tool.done)) {
       return thinking ? tr.thinking : tr.writing;
     }
-    return tr.stepRunning(steps.toString());
+    final current = bot.tools.lastWhere((tool) => !tool.done);
+    final name = current.displayName.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return name.isEmpty
+        ? tr.stepRunning(steps.toString())
+        : tr.taskStep((bot.tools.indexOf(current) + 1).toString(), name);
   }
 
   static Map<String, String> get _siteNames => {
@@ -3184,8 +3587,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     Flexible(child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: Wb.dim, fontSize: 12))),
                   ]),
-                SelectableText(m.text,
-                    style: TextStyle(color: Wb.text, fontSize: 14, height: 1.55)),
+                Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
+                  Flexible(child: SelectableText(m.text,
+                    contextMenuBuilder:(ctx,state)=>selectionToolbar(ctx,state,
+                      (text)=>_rememberFromMessage(m,text),()=>_messageMenu(m)),
+                    style: TextStyle(color: Wb.text, fontSize: 14, height: 1.55))),
+                  _messageButton(m),
+                ]),
                 if (m.memoryRefs.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 5),
@@ -3230,7 +3638,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                         : tr.noResponse,
                 style: TextStyle(
                     color: m.isSummary || m.isCmd ? Wb.ok : Wb.dim, fontSize: 13)),
-          if (!m.streaming) _footLine(m),
+          if (!m.streaming) Row(children:[
+            Expanded(child:_footLine(m)),
+            if(m.receipt!=null) IconButton(
+              tooltip: tr.memoryReceipt, visualDensity:VisualDensity.compact,
+              icon: Icon(Icons.psychology_outlined, size:18, color:Wb.accent),
+              onPressed:()=>_viewReceipt(m.receipt!)),
+            if (m.text.isNotEmpty) _messageButton(m),
+          ]),
           if (m.failed && m == _msgs.last && !_busy)
             TextButton.icon(
               onPressed: _ready && !_uploading ? _retry : null,
@@ -3248,7 +3663,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /// 高度跳一下，看着像闪烁。阈值 400 字以下也没必要折叠。
   Widget _answerLine(Msg m) {
     final text = m.text;
-    final body = _mdBody(m);
+    final body = MessageSelection(
+      remember:(text)=>_rememberFromMessage(m,text),
+      menu:()=>_messageMenu(m),
+      child:_mdBody(m),
+    );
     if (m.streaming || text.length < 400) {
       return body;
     }
@@ -3283,7 +3702,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final tooLong = text.length > 20000;
     final worthMd = m.streaming || WbMd.looksLikeMd(text);
     if (tooLong || !worthMd) {
-      return SelectableText(text, style: plainStyle);
+      return SelectableText(text, style: plainStyle,
+        contextMenuBuilder:(ctx,state)=>selectionToolbar(ctx,state,
+          (part)=>_rememberFromMessage(m,part),()=>_messageMenu(m)));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -3416,7 +3837,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Widget _footLine(Msg m) {
-    if (m.ms <= 0 && !m.stopped) return const SizedBox.shrink();
+    if (m.ms <= 0 && !m.stopped && m.credits == null) return const SizedBox.shrink();
     final s = m.ms / 1000;
     final cost = s < 10 ? s.toStringAsFixed(1) : s.round().toString();
     return Padding(
@@ -3515,9 +3936,133 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _composer() {
+  final _composeFocus = FocusNode();
+
+  void _cancelRepeats() {
+    setState(() {
+      _mem.repeat.clear();
+      _mem.inputChanged();
+    });
+    _scheduleMemPreview();
+  }
+
+  Future<void> _showAttachments() async {
+    await wbSheet(
+      context,
+      tr.attachmentsCount(_attach.length.toString()),
+      StatefulBuilder(
+        builder: (ctx, refresh) => Column(
+          children: [
+            for (final file in _attach)
+              ListTile(
+                title: Text(file.name),
+                trailing: IconButton(
+                  icon: const Icon(Icons.close),
+                  tooltip: tr.delete,
+                  onPressed: !_ready
+                      ? null
+                      : () {
+                          setState(() => _attach.remove(file));
+                          if (_attach.isEmpty) {
+                            Navigator.pop(ctx);
+                          } else {
+                            refresh(() {});
+                          }
+                        },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _compactExtras() {
+    final sel = _mem.selection;
+    final repeat = _mem.repeat.isNotEmpty;
+    final invalid = repeat && (sel != null || _failedPreviewVersion==_mem.inputVersion) && !_mem.repeatValid;
+    final failed = _failedDrafts.containsKey(_bus.sessionId);
+    final hasMemory =
+        _memEnabled && (_mem.skipTurn || sel != null || repeat) && _input.text.trim().isNotEmpty;
+    if (!hasMemory && !failed && _attach.isEmpty) return const SizedBox.shrink();
+    Widget item(IconData icon, String label, VoidCallback? tap, {Color? color}) {
+      return Flexible(
+        child: Tooltip(
+          message: label,
+          child: InkWell(
+            onTap: tap,
+            child: Container(
+              margin: const EdgeInsets.only(right: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              height: 34,
+              decoration: BoxDecoration(color: Wb.surfaceHi, borderRadius: BorderRadius.circular(8)),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 15, color: color ?? Wb.accent),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: color ?? Wb.text),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final previous = sel != null && sel.items.isEmpty && sel.previous.isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Row(
+        children: [
+          if (hasMemory)
+            item(
+              invalid ? Icons.close : Icons.psychology_outlined,
+              invalid
+                  ? tr.clearRepeat
+                  : _mem.skipTurn
+                  ? tr.memoryPaused
+                  : repeat
+                  ? tr.reuse
+                  : previous
+                  ? tr.usedBefore(sel.previous.length.toString(), tr.noRepeat)
+                  : tr.compactMemory((sel?.items.length ?? 0).toString()),
+              () {
+                if (invalid) {
+                  _cancelRepeats();
+                  return;
+                }
+                if (repeat && sel == null) {
+                  _refreshMemPreview();
+                  return;
+                }
+                if (_mem.skipTurn) {
+                  setState(_mem.allowThisTurn);
+                  _scheduleMemPreview();
+                  return;
+                }
+                _openMemPreviewSheet();
+              },
+              color: invalid ? Wb.warn : Wb.accent,
+            ),
+          if (_attach.isNotEmpty)
+            item(Icons.attach_file, tr.attachmentsCount(_attach.length.toString()), _showAttachments),
+          if (failed) item(Icons.swap_horiz, tr.switchDraft, _ready && !_uploading ? _swapFailedDraft : null),
+        ],
+      ),
+    );
+  }
+
+  Widget _composer(bool compact, double available) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+      padding: EdgeInsets.fromLTRB(8, compact ? 3 : 8, 8, compact ? 3 : 8),
       decoration: BoxDecoration(
         color: Wb.c0,
         border: Border(top: BorderSide(color: Wb.line)),
@@ -3525,72 +4070,91 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _statusRow(),
-          if (_memEnabled && !_mem.skipTurn && _mem.selection != null &&
-              (_mem.selection!.items.isNotEmpty || _mem.selection!.previous.isNotEmpty))
-            MemoryRefBar(
-              previousCount: _mem.selection!.previous.length,
-              canRepeat: _mem.selection!.canRepeat,
-              hasRepeat: _mem.selection!.items.any((it) => it.repeated),
-              count: _mem.selection!.items.length,
-              tokens: _mem.selection!.totalTokens,
-              onOpen: _openMemPreviewSheet,
-            ),
-            if (_memEnabled && !_mem.skipTurn && _mem.selection?.items.isEmpty == true &&
+          _statusRow(compact),
+          if (compact)
+            _compactExtras()
+          else ...[
+            if (_memEnabled && (_mem.selection != null || _failedPreviewVersion==_mem.inputVersion) && !_mem.repeatValid)
+              TextButton.icon(
+                onPressed: _cancelRepeats,
+                icon: const Icon(Icons.close, size: 16),
+                label: Text(tr.clearRepeat),
+              ),
+            if (_memEnabled &&
+                !_mem.skipTurn &&
+                _mem.selection != null &&
+                (_mem.selection!.items.isNotEmpty || _mem.selection!.previous.isNotEmpty))
+              MemoryRefBar(
+                previousCount: _mem.selection!.previous.length,
+                canRepeat: _mem.selection!.canRepeat,
+                hasRepeat: _mem.selection!.items.any((it) => it.repeated),
+                count: _mem.selection!.items.length,
+                tokens: _mem.selection!.totalTokens,
+                onOpen: _openMemPreviewSheet,
+              ),
+            if (_memEnabled &&
+                !_mem.skipTurn &&
+                _mem.selection?.items.isEmpty == true &&
                 _mem.selection!.previous.isEmpty &&
-                _input.text.trim().isNotEmpty && !_input.text.trim().startsWith('/'))
+                _input.text.trim().isNotEmpty &&
+                !_input.text.trim().startsWith('/'))
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
                   onPressed: () => setState(_mem.skipThisTurn),
                   icon: Icon(Icons.psychology_outlined, size: 14, color: Wb.dim),
-                  label: Text(_mem.selection!.budgetLimited
-                      ? tr.memoryBudgetSkip
-                      : tr.memoryNoneSkip,
-                      style: TextStyle(color: Wb.dim, fontSize: 11)),
+                  label: Text(
+                    _mem.selection!.budgetLimited ? tr.memoryBudgetSkip : tr.memoryNoneSkip,
+                    style: TextStyle(color: Wb.dim, fontSize: 11),
+                  ),
                 ),
               ),
             if (_memEnabled && _mem.skipTurn && _input.text.trim().isNotEmpty)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () {
-                  setState(() => _mem.allowThisTurn());
-                  _scheduleMemPreview();
-                },
-                icon: Icon(Icons.psychology_outlined, size: 14, color: Wb.dim),
-                label: Text(tr.memorySkipped, style: TextStyle(color: Wb.dim, fontSize: 11)),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () {
+                    setState(() => _mem.allowThisTurn());
+                    _scheduleMemPreview();
+                  },
+                  icon: Icon(Icons.psychology_outlined, size: 14, color: Wb.dim),
+                  label: Text(tr.memorySkipped, style: TextStyle(color: Wb.dim, fontSize: 11)),
+                ),
               ),
-            ),
-          if (_failedDrafts.containsKey(_bus.sessionId))
-            TextButton.icon(
-              onPressed: _ready && !_uploading ? _swapFailedDraft : null,
-              icon: const Icon(Icons.swap_horiz, size: 17),
-              label: Text(tr.switchDraft),
-            ),
-          if (_attach.isNotEmpty)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final a in _attach)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: Chip(
-                        label: ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .6),
-                          child: Text(a.name, overflow: TextOverflow.ellipsis, maxLines: 1,
-                              style: TextStyle(color: Wb.text, fontSize: 11)),
+            if (_failedDrafts.containsKey(_bus.sessionId))
+              TextButton.icon(
+                onPressed: _ready && !_uploading ? _swapFailedDraft : null,
+                icon: const Icon(Icons.swap_horiz, size: 17),
+                label: Text(tr.switchDraft),
+              ),
+            if (_attach.isNotEmpty)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final a in _attach)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Chip(
+                          label: ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .6),
+                            child: Text(
+                              a.name,
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                              style: TextStyle(color: Wb.text, fontSize: 11),
+                            ),
+                          ),
+                          backgroundColor: Wb.surface,
+                          side: BorderSide(color: Wb.line),
+                          deleteIcon: Icon(Icons.close, size: 16, color: Wb.dim),
+                          onDeleted: _ready ? () => setState(() => _attach.remove(a)) : null,
                         ),
-                        backgroundColor: Wb.surface,
-                        side: BorderSide(color: Wb.line),
-                        deleteIcon: Icon(Icons.close, size: 16, color: Wb.dim),
-                        onDeleted: _ready ? () => setState(() => _attach.remove(a)) : null,
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
+          ],
           if (_uploading) const LinearProgressIndicator(minHeight: 2),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -3610,20 +4174,28 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     border: Border.all(color: Wb.line),
                   ),
                   child: TextField(
+                    focusNode: _composeFocus,
                     controller: _input,
                     enabled: _ready || _preparing,
                     minLines: 1,
-                    maxLines: MediaQuery.sizeOf(context).height - MediaQuery.viewInsetsOf(context).bottom < 430 ? 2 : 5,
+                    maxLines: available < 370 || (_busy && compact)
+                        ? 1
+                        : compact
+                        ? 2
+                        : 5,
                     style: TextStyle(color: Wb.text, fontSize: 14, height: 1.5),
                     textInputAction: TextInputAction.newline,
                     decoration: InputDecoration(
-                      hintText: _uploading ? tr.uploadingAttachment
-                          : _attach.isEmpty ? tr.composerHint : tr.attachmentHint,
+                      hintText: _uploading
+                          ? tr.uploadingAttachment
+                          : _attach.isEmpty
+                          ? tr.composerHint
+                          : tr.attachmentHint,
                       hintMaxLines: 1,
                       hintStyle: TextStyle(color: Wb.dim.withValues(alpha: 0.9), fontSize: 13),
                       border: InputBorder.none,
                       isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                      contentPadding: EdgeInsets.symmetric(vertical: compact ? 6 : 10),
                     ),
                   ),
                 ),
@@ -3651,4 +4223,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       ),
     );
   }
+
+
 }

@@ -448,6 +448,30 @@ public class MainActivity extends FlutterActivity {
                 }
                 return;
             }
+            case "shareMessage":
+            case "openChatLink": {
+                try {
+                    String value = call.argument("text");
+                    if (value == null || value.isEmpty()) throw new IllegalArgumentException();
+                    if ("shareMessage".equals(call.method)) {
+                        Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(Intent.EXTRA_TEXT, value);
+                        startActivity(Intent.createChooser(share, null));
+                    } else {
+                        java.net.URI link = java.net.URI.create(value);
+                        if (!("https".equals(link.getScheme()) || "http".equals(link.getScheme()))
+                                || link.getHost() == null || link.getRawUserInfo() != null) {
+                            throw new IllegalArgumentException();
+                        }
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(value))
+                                .addCategory(Intent.CATEGORY_BROWSABLE));
+                    }
+                    result.success(true);
+                } catch (RuntimeException ex) {
+                    result.error("CHAT_ACTION", null, null);
+                }
+                return;
+            }
             case "openUrl": {
                 final String url = call.argument("url");
                 if (!Endpoints.loginAllowed(url)) {

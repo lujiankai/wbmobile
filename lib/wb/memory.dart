@@ -345,12 +345,15 @@ class MemDraft {
   String? ownerId;
   String projectId = '';
   final Set<String> excluded = <String>{};
-  final Set<String> repeat = <String>{};
+  // An edited draft must revalidate its picks, never substitute a newer revision.
+  final repeat = <String, int>{};
+  bool get repeatValid => repeat.entries.every((e) =>
+      selection?.items.any((p) => p.id == e.key && p.revision == e.value && p.repeated) == true);
 
   // 只有用户从当前预览中明确选中的条目，才允许在本轮再次追加。
   void repeatItem(String id) {
     if (skipTurn || selection?.previous.any((e) => e.id == id) != true) return;
-    repeat.add(id);
+    repeat[id] = selection!.previous.firstWhere((e) => e.id == id).revision;
     inputVersion++;
     selection = null;
   }
@@ -359,7 +362,6 @@ class MemDraft {
   MemSelection? selection;
 
   void inputChanged() {
-    repeat.clear();
     inputVersion++;
     selection = null;
   }

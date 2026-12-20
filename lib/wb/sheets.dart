@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../main.dart' show kvSet, fmtCredits, wbRepaint, cleanSessionName;
 import 'language.dart';
+import 'chat_activity.dart';
 import 'native_messages.dart';
 import 'rest.dart';
 import 'theme.dart';
@@ -136,8 +137,14 @@ class SessionsPanel extends StatefulWidget {
     required this.onPick,
     required this.currentId,
     this.onDeleted,
+    this.drafts = const {},
+    this.activity,
+    this.onSave,
   });
   final WbRest rest;
+  final Set<String> drafts;
+  final ChatActivity? activity;
+  final VoidCallback? onSave;
   final String? currentId;
   final Future<void> Function(String id) onPick;
   final Future<void> Function(String id)? onDeleted;
@@ -147,6 +154,70 @@ class SessionsPanel extends StatefulWidget {
 }
 
 class _SessionsPanelState extends State<SessionsPanel> {
+  String _search = '';
+  int _limit = 40;
+  String _title(Map s) {
+    final title = cleanSessionName((s['name'] ?? s['title'] ?? '').toString()).trim();
+    return title.isEmpty ? tr.untitled : title;
+  }
+
+  String _id(Map s) => (s['id'] ?? '').toString();
+  bool _pinned(Map s) => widget.activity?.pins.contains(_id(s)) == true;
+  int _time(Map s) {
+    final raw = s['updatedAt'] ?? s['lastActiveAt'] ?? s['updated_at'] ?? s['createdAt'];
+    final numValue = int.tryParse(raw.toString());
+    final time = numValue == null
+        ? DateTime.tryParse(raw.toString())?.millisecondsSinceEpoch ?? 0
+        : numValue < 100000000000
+        ? numValue * 1000
+        : numValue;
+    final local = widget.activity?.opened[_id(s)] ?? 0;
+    return time > local && time < 8640000000000000 ? time : local;
+  }
+
+  String _subtitle(Map s) => [
+    if (_pinned(s)) tr.pinned,
+    if (widget.drafts.contains(_id(s))) tr.chatDraft,
+    if (_time(s) > 0) tr.lastUsedAt(shortDate(context, _time(s))),
+  ].join(' · ');
+
+  void _toggle(Map s) {
+    final pins = widget.activity?.pins;
+    if (pins == null) return;
+    setState(() {
+      if (!pins.remove(_id(s))) pins.add(_id(s));
+    });
+    widget.onSave?.call();
+  }
+
+  void _details(Map s) {
+    final id = _id(s);
+    final cost = widget.activity?.total(id) ?? 0;
+    wbSheet(
+      context,
+      tr.chatInfo,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(_title(s)),
+          if (_subtitle(s).isNotEmpty) Text(_subtitle(s)),
+          const SizedBox(height: 10),
+          SelectableText('ID  $id'),
+          if (cost > 0) Text(tr.chatCredits(fmtCredits(cost))),
+          if (widget.activity != null)
+            TextButton.icon(
+              onPressed: () {
+                Navigator.pop(context);
+                _toggle(s);
+              },
+              icon: const Icon(Icons.push_pin_outlined),
+              label: Text(_pinned(s) ? tr.unpin : tr.pin),
+            ),
+        ],
+      ),
+    );
+  }
+
   List<Map<String, dynamic>>? _items;
   String? _err;
   bool _busy = false;
@@ -158,6 +229,7 @@ class _SessionsPanelState extends State<SessionsPanel> {
   }
 
   Future<void> _load() async {
+    if (_err != null) setState(() => _err = null);
     try {
       final l = await widget.rest.sessions();
       if (mounted) setState(() => _items = l);
@@ -169,14 +241,16 @@ class _SessionsPanelState extends State<SessionsPanel> {
   Future<void> _delete(Map<String, dynamic> s) async {
     if (_busy) return;
     final id = (s['id'] ?? '').toString();
-    final name = (s['name'] ?? id).toString();
+    final name = _title(s);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Wb.surface,
         title: Text(tr.deleteChat, style: TextStyle(color: Wb.text, fontSize: 14)),
-        content: Text(tr.deleteChatWarning(name.toString()),
-            style: TextStyle(color: Wb.dim, fontSize: 12.5, height: 1.5)),
+        content: Text(
+          tr.deleteChatWarning(name.toString()),
+          style: TextStyle(color: Wb.dim, fontSize: 12.5, height: 1.5),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr.cancel)),
           TextButton(
@@ -198,7 +272,9 @@ class _SessionsPanelState extends State<SessionsPanel> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr.deleteFailedDetails(e.toString()))));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(tr.deleteFailedDetails(e.toString()))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -225,37 +301,90 @@ class _SessionsPanelState extends State<SessionsPanel> {
   @override
   Widget build(BuildContext context) {
     if (_err != null) {
-      return Text(tr.chatReadError(_err.toString()), style: TextStyle(color: Wb.err, fontSize: 12));
+      return Column(
+        children: [
+          Text(tr.chatReadError(_err.toString()), style: TextStyle(color: Wb.err, fontSize: 12)),
+          TextButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: Text(tr.retry)),
+        ],
+      );
     }
     if (_items == null) return Text(tr.loading, style: TextStyle(color: Wb.dim, fontSize: 12));
     if (_items!.isEmpty) return Text(tr.chatsEmpty, style: TextStyle(color: Wb.dim, fontSize: 12));
+    final rows = _items!.where((s) => _title(s).toLowerCase().contains(_search)).toList();
+    final order = {for (final (i, r) in rows.indexed) r: i};
+    rows.sort((a, b) {
+      if (_pinned(a) != _pinned(b)) return _pinned(a) ? -1 : 1;
+      final recent = _time(b).compareTo(_time(a));
+      return recent != 0 ? recent : order[a]!.compareTo(order[b]!);
+    });
     return Column(
       children: [
+        TextField(
+          decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: tr.findChat),
+          onChanged: (q) => setState(() {
+            _search = q.trim().toLowerCase();
+            _limit = 40;
+          }),
+        ),
         if (_busy) const LinearProgressIndicator(),
-        for (final s in _items!)
+        if (rows.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(tr.noChatsFound)),
+        for (final s in rows.take(_limit))
           ListTile(
             enabled: !_busy,
             dense: true,
             contentPadding: EdgeInsets.zero,
             title: Text(
-              // 会话名是引擎从首条用户消息取的，可能带着技能索引注入块 → 显示前剥掉
-              cleanSessionName((s['name'] ?? s['id'] ?? tr.untitled).toString()),
+              _title(s),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  color: s['id'] == widget.currentId ? Wb.accent : Wb.text, fontSize: 13),
+              style: TextStyle(color: _id(s) == widget.currentId ? Wb.accent : Wb.text, fontSize: 13),
             ),
-            subtitle: Text((s['id'] ?? '').toString(),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: Wb.dim, fontSize: 10, fontFamily: 'monospace')),
-            trailing: IconButton(
-              icon: Icon(Icons.delete_outline, size: 17, color: Wb.dim),
-              tooltip: tr.delete,
-              onPressed: _busy ? null : () => _delete(s),
+            subtitle: _subtitle(s).isEmpty
+                ? null
+                : Text(
+                    _subtitle(s),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Wb.dim, fontSize: 11),
+                  ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.activity != null)
+                  IconButton(
+                    tooltip: _pinned(s) ? tr.unpin : tr.pin,
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      _pinned(s) ? Icons.push_pin : Icons.push_pin_outlined,
+                      size: 17,
+                      color: _pinned(s) ? Wb.accent : Wb.dim,
+                    ),
+                    onPressed: _busy ? null : () => _toggle(s),
+                  ),
+                IconButton(
+                  tooltip: tr.chatInfo,
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.info_outline, size: 17, color: Wb.dim),
+                  onPressed: _busy ? null : () => _details(s),
+                ),
+                IconButton(
+                  tooltip: tr.delete,
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.delete_outline, size: 17, color: Wb.dim),
+                  onPressed: _busy ? null : () => _delete(s),
+                ),
+              ],
             ),
-            onTap: _busy ? null : () => _pick((s['id'] ?? '').toString()),
+            onLongPress: _busy ? null : () => _details(s),
+            onTap: _busy ? null : () => _pick(_id(s)),
           ),
+        if (rows.length > _limit)
+          IconButton(
+            tooltip: MaterialLocalizations.of(context).nextPageTooltip,
+            onPressed: () => setState(() => _limit += 40),
+            icon: const Icon(Icons.expand_more),
+          ),
+        SizedBox(height: MediaQuery.viewInsetsOf(context).bottom),
       ],
     );
   }

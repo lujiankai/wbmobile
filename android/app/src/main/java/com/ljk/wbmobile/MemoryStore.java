@@ -169,6 +169,7 @@ final class MemoryStore {
         try {
             switch (op == null ? "" : op) {
                 case "ownerId": return ownerId(args).toString();
+                case "receipt": return store.receipt(args).toString();
                 case "preview": return store.preview(args).toString();
                 case "commit": return store.commit(args).toString();
                 case "rollback": return store.rollback(args).toString();
@@ -229,6 +230,56 @@ final class MemoryStore {
                 new String[]{sid, owner, project})) {
             return c.moveToFirst();
         }
+    }
+
+    // Keep private bodies and stale summaries out of the UI activity log.
+    private JSONObject receipt(JSONObject args) throws Exception {
+        String owner = str(args, "owner", "");
+        String sid = str(args, "sessionId", "");
+        String project = str(args, "projectId", "");
+        String turn = str(args, "turnId", "");
+        SQLiteDatabase db = helper.getReadableDatabase();
+        if (owner.isEmpty() || sid.isEmpty() || !turn.matches("t_[0-9]+")
+                || !matchesScope(db, sid, owner, project)) return err("记忆范围不符");
+        JSONArray items = new JSONArray();
+        int total = 0;
+        String prefix = turn + ":tool:";
+        try (Cursor c = db.rawQuery("SELECT kind,tokens,memory_id,memory_rev FROM usage_events"
+                + " WHERE owner_id=? AND session_id=? AND project_id=?"
+                + " AND (turn_id=? OR substr(turn_id,1,length(?))=?) ORDER BY id",
+                new String[]{owner, sid, project, turn, prefix, prefix})) {
+            while (c.moveToNext()) {
+                total += c.getInt(1);
+                items.put(receiptRow(db, owner, project, c.getString(2), c.getInt(3), c.getString(0)));
+            }
+        }
+        JSONArray skipped = args.optJSONArray("omitted");
+        if (skipped != null) {
+            for (int i = 0; i < Math.min(10, skipped.length()); i++) {
+                JSONObject ref = skipped.optJSONObject(i);
+                if (ref != null) items.put(receiptRow(db, owner, project, ref.optString("id"),
+                        ref.optInt("revision"), "omitted"));
+            }
+        }
+        int pending = 0;
+        try (Cursor c = db.rawQuery("SELECT COUNT(*) FROM memories WHERE owner_id=? AND project_id=?"
+                + " AND source_session=? AND source_turn=? AND state='pending'",
+                new String[]{owner, project, sid, turn})) {
+            if (c.moveToFirst()) pending = c.getInt(0);
+        }
+        return new JSONObject().put("items", items).put("tokens", total).put("pending", pending);
+    }
+
+    private static JSONObject receiptRow(SQLiteDatabase db, String owner, String project, String id,
+                                         int revision, String kind) throws Exception {
+        JSONObject row = new JSONObject().put("kind", kind);
+        try (Cursor c = db.rawQuery("SELECT summary FROM memories WHERE owner_id=? AND id=? AND revision=?"
+                + " AND (project_id='' OR project_id=?) AND state='active'"
+                + " AND (expires_at IS NULL OR expires_at=0 OR expires_at>?)",
+                new String[]{owner, id, String.valueOf(revision), project, String.valueOf(System.currentTimeMillis())})) {
+            if (c.moveToFirst()) row.put("summary", c.getString(0));
+        }
+        return row;
     }
 
     private JSONObject checkSession(JSONObject args) throws Exception {

@@ -43,6 +43,15 @@ public class MemoryMcpTest {
                 + ",codebuddy.conversation_request_id=" + t.requestId);
     }
 
+    @Test public void receiptsAssociateQueriesWithTheirParentTurnOnly() {
+        MemoryToolTurn first = turn();
+        String a = first.chargeId(), b = first.chargeId();
+        assertTrue(a.startsWith(first.turnId + ":tool:"));
+        assertTrue(b.startsWith(first.turnId + ":tool:"));
+        assertNotEquals(a, b);
+        assertNotEquals(a, turn().chargeId());
+    }
+
     @Test public void launchInstructionsFollowSwitchEvenWithoutPicks() throws Exception {
         assertEquals("", MemoryMcp.launchArgs(false));
         assertTrue(MemoryMcp.launchArgs(true).contains("--append-system-prompt"));

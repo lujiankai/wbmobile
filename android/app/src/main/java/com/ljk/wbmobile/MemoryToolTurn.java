@@ -72,7 +72,7 @@ final class MemoryToolTurn {
         }
     }
 
-    String chargeId() { return "tool_" + requestId + "_" + (++charges); }
+    String chargeId() { return turnId + ":tool:" + requestId + "_" + (++charges); }
 
     // 以下操作由 MemoryStore 的同一把锁串行化。搜索只保留编号和版本，读取时重新检查权限、状态和正文。
     Result query(String name, String value, List<MemoryRanking.Item> items,

@@ -4,9 +4,23 @@
 
 Sign in with your WorkBuddy account to chat, work with files and operate apps on your phone. The agent runs on Android. Model requests use the network and can consume account credits.
 
-**2.0.0-alpha79** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha79/wb-2.0.0-alpha79-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha79)
+**2.0.0-alpha80** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha80/wb-2.0.0-alpha80-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha80)
 
-## New in alpha79 · Four languages and Smart Memory
+## alpha80 · More room for the conversation
+
+- **While typing**, tap the file or memory chip to review the next message. Tap the context percentage for usage, compression or a new chat. The task bar shows the current action and elapsed time. After 30 seconds without progress it also shows the wait time.
+- **Tap ⋯** to copy, select text, share, edit again or save a memory. Editing never sends a message. You can append to a draft after confirmation. Copy code directly or check the destination before opening a web link.
+- **Review memory** with the icon under a completed reply. See automatic and repeated references, searches, reads, duplicates skipped, estimated tokens and pending suggestions. Editing after choosing **Use again** rechecks your selection.
+- **Find a chat** by title, pin it or check its last activity and draft indicator. Drafts live only until the app process ends. Open **Local chat activity** for reported credits and memory details. Older turns without identifiers may have incomplete records.
+
+<details>
+<summary>Task progress and message controls with sample data</summary>
+
+<img src="./docs/images/chat80-en.png" width="280" alt="Task progress and message controls with sample data">
+
+</details>
+
+## Languages and Smart Memory
 
 Tap the language button on the sign-in screen or open **☰ → Language** in chat. Choose Simplified Chinese, English, Japanese or Korean. The app follows your device by default. Menus and task notifications update without clearing chats, drafts or attachments. Messages, model replies and external sign-in pages keep their own language.
 

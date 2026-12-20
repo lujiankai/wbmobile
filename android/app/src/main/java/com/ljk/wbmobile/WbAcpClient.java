@@ -242,6 +242,9 @@ public final class WbAcpClient {
         boolean live = active != null && (!active.finished || cancelling);
         out.put("acpTurn", live ? active.token : null);
         out.put("acpStartedAt", live ? active.progress.started : 0L);
+        MemoryToolTurn scope = live ? active.memoryTools : null;
+        out.put("acpMemoryTurn", scope == null ? "" : scope.turnId);
+        out.put("acpMemoryProject", scope == null ? "" : scope.project);
         out.put("acpStopping", cancelling);
         out.put("acpAnswered", live ? active.progress.answeredKeys() : new ArrayList<String>());
         out.put("acpLastToolId", live ? active.progress.lastToolId() : "");

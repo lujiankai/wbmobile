@@ -6,13 +6,16 @@ import 'sheets.dart' show AttachChip;
 class ChatDraft {
   ChatDraft(this.text, Iterable<AttachChip> files, {
     this.skipMemory = false,
+    Map<String, int> repeat = const {},
     Iterable<String> excludedMemories = const [],
     this.experienceId = '',
-  }) : excludedMemories = Set.unmodifiable(excludedMemories),
+  }) : repeat = Map.unmodifiable(repeat),
+       excludedMemories = Set.unmodifiable(excludedMemories),
        files = List.unmodifiable(files);
 
   final String text;
   final bool skipMemory;
+  final Map<String, int> repeat;
   final Set<String> excludedMemories;
   final String experienceId;
   final List<AttachChip> files;

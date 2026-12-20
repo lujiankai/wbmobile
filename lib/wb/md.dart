@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'theme.dart';
+import 'message_actions.dart';
+import 'language.dart';
 
 /// 轻量 Markdown 渲染器（不依赖第三方包）
 ///
@@ -146,7 +148,7 @@ class WbMd {
         };
         out.add(Padding(
           padding: EdgeInsets.only(top: level <= 2 ? 10 : 6, bottom: 4),
-          child: SelectableText.rich(
+          child: chatRich(
             TextSpan(
               children: _inline(h.group(2)!.trim(),
                   base.copyWith(
@@ -190,7 +192,7 @@ class WbMd {
                     style: base.copyWith(color: Wb.dim, height: 1.62)),
               ),
               Expanded(
-                child: SelectableText.rich(
+                child: chatRich(
                   TextSpan(children: _inline(body, base)),
                   style: base,
                 ),
@@ -231,7 +233,7 @@ class WbMd {
   // ------------------------------------------------------------------ 段落
 
   static Widget _paragraph(String text, TextStyle base, double fontSize) {
-    return SelectableText.rich(
+    return chatRich(
       TextSpan(children: _inline(text, base)),
       style: base,
     );
@@ -245,7 +247,7 @@ class WbMd {
         border: Border(left: BorderSide(color: Wb.accent.withValues(alpha: 0.5), width: 3)),
         color: Wb.accent.withValues(alpha: 0.06),
       ),
-      child: SelectableText.rich(
+      child: chatRich(
         TextSpan(
             children: _inline(text, base.copyWith(color: Wb.dim, fontSize: fontSize - 0.5))),
         style: base,
@@ -274,18 +276,22 @@ class WbMd {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (lang != null && lang.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(left: 10, right: 8, top: 6, bottom: 2),
-              child: Text(lang,
-                  style: TextStyle(
-                      color: Wb.dim, fontSize: fontSize - 3, fontFamily: 'monospace')),
-            ),
+          if (!dim) Row(children: [
+            const SizedBox(width: 10),
+            Expanded(child: Text(lang ?? '', maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Wb.dim, fontSize: fontSize - 3, fontFamily: 'monospace'))),
+            Builder(builder: (ctx) => IconButton(
+              tooltip: tr.copyCode,
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.copy_rounded, size: 16),
+              onPressed: text.isEmpty ? null : () => messageAction(ctx, 'copy', text),
+            )),
+          ]),
           Padding(
             padding: EdgeInsets.fromLTRB(10, lang == null || lang.isEmpty ? 8 : 2, 10, 8),
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              child: SelectableText(text.isEmpty ? ' ' : text, style: codeStyle),
+              child: SelectableText(text.isEmpty ? ' ' : text, style: codeStyle,contextMenuBuilder:MessageSelection.toolbar),
             ),
           ),
         ],
@@ -329,7 +335,7 @@ class WbMd {
             style: base.copyWith(
               fontFamily: 'monospace',
               fontFamilyFallback: const ['Roboto Mono', 'Droid Sans Mono', 'Courier New'],
-              fontSize: base.fontSize! - 1,
+              fontSize: (base.fontSize ?? 14) - 1,
               backgroundColor: Wb.surfaceHi,
               color: Wb.text,
             ),
@@ -382,22 +388,35 @@ class WbMd {
         }
       }
 
-      // 链接 [text](url)
-      if (c == '[') {
-        final close = text.indexOf(']', i + 1);
-        if (close > i + 1 && close + 1 < text.length && text[close + 1] == '(') {
-          final urlEnd = text.indexOf(')', close + 2);
-          if (urlEnd > close + 2) {
+      final labelled = c == '[';
+      if (labelled || (c == 'h' && (text.startsWith('https://', i) || text.startsWith('http://', i)))) {
+        final close = labelled ? text.indexOf('](', i + 1) : -1;
+        if (!labelled || close > i + 1) {
+          final start = labelled ? close + 2 : i;
+          var end = start;
+          var nesting = 0;
+          while (end < text.length && end - start <= 4096) {
+            final ch = text[end];
+            if (_boundary.hasMatch(ch)) break;
+            if (ch == '(') nesting++;
+            if (ch == ')' && nesting-- == 0) break;
+            end++;
+          }
+          if (!labelled) {
+            while (end > start && '.,!?;:'.contains(text[end - 1])) { end--; }
+          }
+          final url = chatLink(text.substring(start, end));
+          if (url != null && (!labelled || (end < text.length && text[end] == ')'))) {
             flushBuf();
-            spans.add(TextSpan(
-              text: text.substring(i + 1, close),
+            spans.add(ChatLinkSpan(url,
+              text: labelled ? text.substring(i + 1, close) : text.substring(start, end),
               style: base.copyWith(
                 color: Wb.accent,
                 decoration: TextDecoration.underline,
                 decorationColor: Wb.accent.withValues(alpha: 0.6),
               ),
             ));
-            i = urlEnd + 1;
+            i = labelled ? end + 1 : end;
             continue;
           }
         }
@@ -419,7 +438,28 @@ class WbMd {
   ///
   /// 纯文本回答（比如"收到"）走普通 SelectableText 更轻，
   /// 也避免用户看到一堆没被识别的符号。
+  static final _boundary = RegExp(r'[\s<>"`\]，。！？、；）】]');
+
+  static String plain(String source) {
+    var fenced = false;
+    final lines = <String>[];
+    for (final line in source.split('\n')) {
+      if (RegExp(r'^\s*(```|~~~)').hasMatch(line)) {
+        fenced = !fenced;
+      } else if (fenced) {
+        lines.add(line);
+      } else {
+        final body = line.replaceFirst(RegExp(r'^#{1,6}\s+'), '');
+        lines.add(_inline(body, const TextStyle()).map((s) =>
+            s is ChatLinkSpan && s.text != s.url.toString()
+                ? '${s.text} (${s.url})' : s.toPlainText()).join());
+      }
+    }
+    return lines.join('\n');
+  }
+
   static bool looksLikeMd(String s) {
+    if (s.contains('https://') || s.contains('http://')) return true;
     // ① 块级语法：命中就是 markdown，不看长度
     //   （「# 标题」只有 4 个字，用长度阈值会漏判）
     if (s.contains('```') || s.contains('~~~')) return true;

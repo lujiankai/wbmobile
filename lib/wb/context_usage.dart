@@ -112,7 +112,7 @@ class ContextNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final high = percent >= 90;
-    final color = high ? Wb.warn : Wb.accent;
+    final color = high ? Wb.err : Wb.warn;
     final actionStyle = TextButton.styleFrom(
       padding: const EdgeInsets.symmetric(horizontal: 6),
       minimumSize: const Size(0, 38),
