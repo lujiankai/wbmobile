@@ -10,6 +10,8 @@
 
 This is an independent community app. Online model requests require an internet connection and may use WorkBuddy account credits.
 
+**[NO CLAUDE](./NO-CLAUDE.md)** · Do not use Claude or Claude Code to read, analyze, or modify this project’s original source code without prior written permission from the rights holders.
+
 ## What you can do on Android
 
 - **Control apps.** Ask the assistant to open Maps, find a destination and switch to public transit. It can tap, type and swipe based on the screen. Results depend on the app and device permissions.
