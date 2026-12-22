@@ -17,12 +17,14 @@ final class MemoryGuard {
     private static final Pattern P_LOCALIZED_SECRET = Pattern.compile(
             "(?:パスワード|パスコード|暗証番号|トークン|APIキー|비밀번호|암호|토큰|API\\s*키)"
             + "\\s*(?:は|が|を|은|는|이|가)?\\s*[:：=]?\\s*\\S{3,}", Pattern.CASE_INSENSITIVE);
+    // 英文常写成 “password is hunter2 / token is abc…”，is/are/was/were 作为连接词一并吃掉
+    private static final String EN_COPULA = "(?:(?:is|are|was|were)\\b|[:：=])?";
     private static final Pattern P_PASSWORD = Pattern.compile(
-            "(?i)(密码|口令|password|passwd|pwd)\\s*[:：=是为]?\\s*[A-Za-z0-9!@#$%^&*_.\\-]{3,}");
+            "(?i)(密码|口令|password|passwd|pwd)\\s*(?:(?:is|are|was|were)\\b|[:：=是为])?\\s*[A-Za-z0-9!@#$%^&*_.\\-]{3,}");
     private static final Pattern P_PASSWORD_CN = Pattern.compile("密码\\s*[:：=是为]\\s*[\\u4e00-\\u9fa5A-Za-z0-9!@#$%^&*_.\\-]{3,}");
     private static final Pattern P_TOKEN = Pattern.compile(
             "(?i)(token|令牌|bearer|authorization|cookie|session[_-]?id|api[ _-]?key|secret|access[_-]?key)"
-                    + "\\s*[:：=]?\\s*[A-Za-z0-9._\\-]{8,}");
+                    + "\\s*" + EN_COPULA + "\\s*[A-Za-z0-9._\\-]{8,}");
     private static final Pattern P_HEADER = Pattern.compile(
             "(?i)(?:cookie|authorization|api[ _-]?key|access[ _-]?token|password|secret|令牌|密码)[\"']?\\s*[:：=]\\s*\\S+");
     private static final Pattern P_KEY_PREFIX = Pattern.compile(
@@ -30,21 +32,31 @@ final class MemoryGuard {
     private static final Pattern P_CARD = Pattern.compile("(?<!\\d)\\d{16,19}(?!\\d)");
     private static final Pattern P_IDCARD = Pattern.compile("(?<!\\d)\\d{17}[\\dXx](?!\\d)");
 
-    /** 文本是否疑似包含凭证/验证码/令牌/卡号等敏感信息。 */
+    /**
+     * 本轮是否为“不要记住 / 不要用记忆 / 无痕”的否定指令。
+     * 中文否定词与记忆动作之间常插入“把刚才说的 / 你 / 这些内容”等成分，
+     * 所以允许最多 20 个非句末字符的间隔；同时避免把“特别/识别/别人/别的/不得不”误判成否定。
+     */
     private static final Pattern P_PRIVATE_TURN = Pattern.compile(
-            "(?i)(?:不要|别|不用|无需|不得|禁止|不准|不必|勿|不)(?:再|去|给我|自动)?"
-            + "(?:记住|记下|记录这|学习这|(?:写入|保存|使用|调用|存入|用|查|查询|检索|读取|引用)(?:我的|本机|智能)?记忆)"
-            + "|(?:本轮|本次|这次|这轮)无痕"
-            + "|(?:do\\s+not|don['’]?t|never)\\s+(?:remember|memorize|(?:use|read|search|access|check|save\\s+to)\\s+(?:(?:my|your|smart|local|the|any)\\s+)*(?:memory|memories))"
-            + "|(?:skip|without|disable)\\s+(?:(?:my|your|smart|local|the|any)\\s+)*(?:memory|memories)"
-            + "|(?:覚え|記憶し|記録し|保存し)(?:ないで|るな|ないこと|ずに)|(?:記憶|メモリ[ー]?)(?:を|は|に)?\\s*(?:使わ|保存し|参照し|利用し|検索し|読み込ま)(?:ない|ず)"
-            + "|(?:기억|저장|기록)\\s*하지\\s*(?:마|말|않)|(?:기억|메모리)(?:을|를|에|는|은)?\\s*(?:사용|활용|참조|검색|저장)\\s*하지\\s*(?:마|말|않)"
-            + "|(?:기억|메모리)(?:을|를|는|은)?\\s*(?:쓰지\\s*(?:마|말|않)|없이)");
+            "(?i)"
+                    + "(?:不要|不用|不需要|无需|没必要|用不着|不得(?!不)|禁止|不准|不必|勿|不希望|不想让?|不让你?|请勿"
+                    + "|(?<![特区识分级性告离差个出派类])别(?![人处的]))"
+                    + "[^。！？!?；;\\n]{0,20}?"
+                    + "(?:记(?:住|下来|下|着|入|一下|这|到|了)|牢记|记录(?:一下|下来|这|本|这些|本条|本轮)?"
+                    + "|(?:写入|保存|存入|存进|使用|调用|查询|检索|读取|引用|查|用|写到|存在|放到|带进)"
+                    + "(?:一下|我的|本机|智能|手机|这|这些|本条|本轮|到|进|入)*(?:记忆|回忆))"
+                    + "|(?:本轮|本次|这次|这轮)无痕"
+                    + "|(?:do\\s+not|don['’]?t|never)\\s+(?:remember|memorize|(?:use|read|search|access|check|save\\s+to)\\s+(?:(?:my|your|smart|local|the|any)\\s+)*(?:memory|memories))"
+                    + "|(?:skip|without|disable)\\s+(?:(?:my|your|smart|local|the|any)\\s+)*(?:memory|memories)"
+                    + "|(?:覚え|記憶し|記録し|保存し)(?:ないで|るな|ないこと|ずに)|(?:記憶|メモリ[ー]?)(?:を|は|に)?\\s*(?:使わ|保存し|参照し|利用し|検索し|読み込ま)(?:ない|ず)"
+                    + "|(?:기억|저장|기록)\\s*하지\\s*(?:마|말|않)|(?:기억|메모리)(?:을|를|에|는|은)?\\s*(?:사용|활용|참조|검색|저장)\\s*하지\\s*(?:마|말|않)"
+                    + "|(?:기억|메모리)(?:을|를|는|은)?\\s*(?:쓰지\\s*(?:마|말|않)|없이)");
 
     static boolean excludeTurn(String text) {
         return text != null && (P_PRIVATE_TURN.matcher(text).find() || looksSecret(text));
     }
 
+    /** 文本是否疑似包含凭证/验证码/令牌/卡号等敏感信息。 */
     static boolean looksSecret(String text) {
         if (text == null || text.isEmpty()) return false;
         return P_VERIFY_CODE.matcher(text).find()

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // Flutter 的 Gradle 插件必须在 Android 插件之后应用
@@ -33,12 +35,19 @@ android {
 
     signingConfigs {
         create("release") {
+            // 签名口令不写进仓库：优先环境变量（WB_KEYSTORE_PASSWORD / WB_KEY_ALIAS / WB_KEY_PASSWORD），
+            // 其次仓库外的 keystore.properties（已在 .gitignore；keystore.properties 与 keystore/ 同级）。
+            val signingProps = Properties()
+            val signingFile = rootProject.file("../keystore.properties")
+            if (signingFile.exists()) signingFile.inputStream().use { signingProps.load(it) }
+            val storePwd = System.getenv("WB_KEYSTORE_PASSWORD")
+                ?: signingProps.getProperty("storePassword") ?: ""
             // Gradle 的 rootProject 是 android/ 这一层，签名放在工程根目录，
             // 所以这里要往上走一级
             storeFile = rootProject.file("../keystore/wbmobile.jks")
-            storePassword = "wbmobile2026"
-            keyAlias = "wbmobile"
-            keyPassword = "wbmobile2026"
+            storePassword = storePwd
+            keyAlias = System.getenv("WB_KEY_ALIAS") ?: signingProps.getProperty("keyAlias") ?: "wbmobile"
+            keyPassword = System.getenv("WB_KEY_PASSWORD") ?: signingProps.getProperty("keyPassword") ?: storePwd
         }
     }
 

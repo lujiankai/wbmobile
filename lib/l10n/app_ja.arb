@@ -831,5 +831,8 @@
   "attachmentsCount": "添付 {p1}",
   "compactMemory": "記憶 {p1}",
   "memoryPaused": "記憶オフ",
-  "taskStep": "ステップ {p1} · {p2}"
+  "taskStep": "ステップ {p1} · {p2}",
+  "memoryScopeMismatch": "記憶の範囲が一致しません",
+  "missingVerifyInput": "アカウント、経験、または結果が不足しています",
+  "unknownMemoryAction": "不明な操作：{p1}"
 }

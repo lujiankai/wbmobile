@@ -446,18 +446,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _recentLearn = <String>[];
   void Function()? _learnOnSuccess;
   Future<void> Function()? _refundTurn;
-  // Keep in sync with MemoryGuard.P_PRIVATE_TURN. Match the message, not the UI locale.
-  static final _privateTurn = RegExp(
-    r"(?:不要|别|不用|无需|不得|禁止|不准|不必|勿|不)(?:再|去|给我|自动)?"
-    r"(?:记住|记下|记录这|学习这|(?:写入|保存|使用|调用|存入|用|查|查询|检索|读取|引用)(?:我的|本机|智能)?记忆)"
-    r"|(?:本轮|本次|这次|这轮)无痕"
-    r"|(?:do\s+not|don['’]?t|never)\s+(?:remember|memorize|(?:use|read|search|access|check|save\s+to)\s+(?:(?:my|your|smart|local|the|any)\s+)*(?:memory|memories))"
-    r"|(?:skip|without|disable)\s+(?:(?:my|your|smart|local|the|any)\s+)*(?:memory|memories)"
-    r"|(?:覚え|記憶し|記録し|保存し)(?:ないで|るな|ないこと|ずに)|(?:記憶|メモリ[ー]?)(?:を|は|に)?\s*(?:使わ|保存し|参照し|利用し|検索し|読み込ま)(?:ない|ず)"
-    r"|(?:기억|저장|기록)\s*하지\s*(?:마|말|않)|(?:기억|메모리)(?:을|를|에|는|은)?\s*(?:사용|활용|참조|검색|저장)\s*하지\s*(?:마|말|않)"
-    r"|(?:기억|메모리)(?:을|를|는|은)?\s*(?:쓰지\s*(?:마|말|않)|없이)",
-    caseSensitive: false,
-  );
   /// 账号的本地哈希映射（null = 未识别/未登录 → 不读不注入）
   String? _ownerId;
   String _projectId = '';
@@ -562,6 +550,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       await _refreshOwner();
       if (!mounted) return;
       var restoreHistory = false;
+      // 页面在轮次进行中被系统回收后重建：当前轮先以占位气泡恢复，之前的消息也要一并拉回来。
+      var restoringTurn = false;
       if (reconnect || _bus.sessionId != null) {
         await _bus.reconnect();
       } else {
@@ -572,6 +562,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             restoreHistory = state['acpLastCompleted'] == true;
             return;
           }
+          restoringTurn = true;
+          restoreHistory = true;
           // The foreground service survived Android recreating this page.
           // Bind before replay. Already answered requests must not pop up again.
           final answered = state['acpAnswered'];
@@ -602,17 +594,26 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (mounted && !_scopeConflict) {
         setState(() => _restoreActivity(_bus.sessionId!, _msgs));
       }
-      if (mounted && restoreHistory && !_scopeConflict && _ownerId != null && _msgs.isEmpty) {
+      final placeholderOnly = restoringTurn && _msgs.length == 1 && _msgs.first.role == 'bot';
+      if (mounted && restoreHistory && !_scopeConflict && _ownerId != null &&
+          (_msgs.isEmpty || placeholderOnly)) {
         final id = _bus.sessionId!;
         try {
           final owner = _ownerId;
           final check = await MemApi.call('checkSession', {'owner': owner, 'sessionId': id});
           if (!mounted || owner != _ownerId || check['ok'] != true) return;
           final (messages, percent) = await _history(rest, id);
-          if (mounted && _bus.sessionId == id && _msgs.isEmpty) {
+          if (mounted &&
+              _bus.sessionId == id &&
+              (_msgs.isEmpty || (placeholderOnly && _msgs.length == 1 && _msgs.first.role == 'bot'))) {
             setState(() {
-              _msgs.addAll(messages);
-              _restoreActivity(id,messages);
+              if (placeholderOnly) {
+                // 历史消息排在当前轮占位气泡之前，正在输出的回复保持原对象不动。
+                _msgs.insertAll(0, messages);
+              } else {
+                _msgs.addAll(messages);
+              }
+              _restoreActivity(id, messages);
               if (percent != null) _contexts.putIfAbsent(id, ContextUsage.new).report(percent);
             });
           }
@@ -989,7 +990,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _experienceId = '';
     final hadSelection = _mem.selection != null || _mem.repeat.isNotEmpty || _mem.skipTurn;
     final text = _input.text.trim();
-    if (text.isEmpty || text.startsWith('/') || _privateTurn.hasMatch(text)) {
+    if (text.isEmpty || text.startsWith('/') || privateMemoryTurn(text)) {
       _mem.repeat.clear();
     }
     _mem.inputChanged();
@@ -1016,7 +1017,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _mem.sessionId = sid;
     _mem.ownerId = owner;
     _mem.projectId = _projectId;
-    final blocked = _privateTurn.hasMatch(text) || !_memEnabled || _scopeConflict ||
+    final blocked = privateMemoryTurn(text) || !_memEnabled || _scopeConflict ||
         owner == null ||
         owner.isEmpty ||
         sid == null ||
@@ -1595,7 +1596,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final version = _mem.inputVersion;
     final requestedExperience = _experienceId;
     final requestedRepeat = Set<String>.of(_mem.repeat.keys);
-    final skip = _mem.skipTurn || _privateTurn.hasMatch(text);
+    final skip = _mem.skipTurn || privateMemoryTurn(text);
     if (!isCmd && (requestedExperience.isNotEmpty || requestedRepeat.isNotEmpty) &&
         (skip || !_memEnabled || owner0 == null || owner0.isEmpty)) {
       _notice(tr.selectionNotAvailable);

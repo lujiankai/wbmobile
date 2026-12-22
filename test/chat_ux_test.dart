@@ -885,6 +885,16 @@ void main() {
     expect(bridge.requests('acpPrompt'), isEmpty);
   });
 
+  testWidgets('当前轮进行中重建页面时也恢复之前的历史消息', (tester) async {
+    final bridge = _Bridge()
+      ..restoring = true
+      ..session = 'replayed';
+    await bridge.launch(tester);
+    expect(find.textContaining('已完成回答', findRichText: true), findsWidgets);
+    expect(find.textContaining('部分回答', findRichText: true), findsWidgets);
+    expect(bridge.requests('acpPrompt'), isEmpty);
+  });
+
   testWidgets('从已完成任务重建页面后恢复会话和上下文', (tester) async {
     final bridge = _Bridge()..restoredResult = true..session = 'new';
     await bridge.launch(tester);

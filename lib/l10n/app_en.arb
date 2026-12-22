@@ -1968,5 +1968,15 @@
         "type": "String"
       }
     }
+  },
+  "memoryScopeMismatch": "Memory scope mismatch",
+  "missingVerifyInput": "Account, experience, and result are required",
+  "unknownMemoryAction": "Unknown memory action: {p1}",
+  "@unknownMemoryAction": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
   }
 }

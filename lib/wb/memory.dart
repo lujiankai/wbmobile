@@ -5,6 +5,28 @@ import 'package:flutter/services.dart';
 import 'language.dart';
 import 'native_messages.dart';
 
+/// 本轮是否为“不要记住 / 不要用记忆 / 无痕”的否定指令。
+/// 与原生 MemoryGuard.P_PRIVATE_TURN 保持同步：否定词与记忆动作之间允许插入
+/// “把刚才说的 / 你 / 这些内容”等成分；避免把“特别 / 识别 / 别人 / 别的方法 / 不得不”误判为否定。
+final RegExp _privateTurnPattern = RegExp(
+  r"(?:不要|不用|不需要|无需|没必要|用不着|不得(?!不)|禁止|不准|不必|勿|不希望|不想让?|不让你?|请勿"
+  r"|(?<![特区识分级性告离差个出派类])别(?![人处的]))"
+  r"[^。！？!?；;\n]{0,20}?"
+  r"(?:记(?:住|下来|下|着|入|一下|这|到|了)|牢记|记录(?:一下|下来|这|本|这些|本条|本轮)?"
+  r"|(?:写入|保存|存入|存进|使用|调用|查询|检索|读取|引用|查|用|写到|存在|放到|带进)"
+  r"(?:一下|我的|本机|智能|手机|这|这些|本条|本轮|到|进|入)*(?:记忆|回忆))"
+  r"|(?:本轮|本次|这次|这轮)无痕"
+  r"|(?:do\s+not|don['’]?t|never)\s+(?:remember|memorize|(?:use|read|search|access|check|save\s+to)\s+(?:(?:my|your|smart|local|the|any)\s+)*(?:memory|memories))"
+  r"|(?:skip|without|disable)\s+(?:(?:my|your|smart|local|the|any)\s+)*(?:memory|memories)"
+  r"|(?:覚え|記憶し|記録し|保存し)(?:ないで|るな|ないこと|ずに)|(?:記憶|メモリ[ー]?)(?:を|は|に)?\s*(?:使わ|保存し|参照し|利用し|検索し|読み込ま)(?:ない|ず)"
+  r"|(?:기억|저장|기록)\s*하지\s*(?:마|말|않)|(?:기억|메모리)(?:을|를|에|는|은)?\s*(?:사용|활용|참조|검색|저장)\s*하지\s*(?:마|말|않)"
+  r"|(?:기억|메모리)(?:을|를|는|은)?\s*(?:쓰지\s*(?:마|말|않)|없이)",
+  caseSensitive: false,
+);
+
+/// 只看用户原话的字面指令，不依赖界面语言。
+bool privateMemoryTurn(String text) => text.trim().isNotEmpty && _privateTurnPattern.hasMatch(text);
+
 /// 智能记忆的 Dart 门面：MethodChannel 转发 + 纯状态机。
 ///
 /// 所有真正的存储、检索、预算裁剪都在 Android 原生（MemoryStore / MemoryRanking），

@@ -831,5 +831,8 @@
   "attachmentsCount": "附件 {p1}",
   "compactMemory": "记忆 {p1}",
   "memoryPaused": "已跳过记忆",
-  "taskStep": "第 {p1} 步 · {p2}"
+  "taskStep": "第 {p1} 步 · {p2}",
+  "memoryScopeMismatch": "记忆范围不符",
+  "missingVerifyInput": "缺少账号、经验或结果",
+  "unknownMemoryAction": "未知操作：{p1}"
 }

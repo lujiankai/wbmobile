@@ -49,7 +49,9 @@ app.*.map.json
 *.jks
 *.keystore
 key.properties
+/keystore.properties
 android/local.properties
+.codex-attachments/
 
 # Flutter gen-l10n creates these from lib/l10n/app_*.arb.
 /lib/l10n/generated/

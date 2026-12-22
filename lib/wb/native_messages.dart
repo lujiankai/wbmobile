@@ -57,6 +57,7 @@ String nativeMessage(String raw) {
     '引擎脚本不存在：': tr.engineMissing,
     '启动失败：': tr.engineStartError,
     '保存失败：': tr.saveFailedDetails,
+    '未知操作：': tr.unknownMemoryAction,
   }.entries) {
     if (raw.startsWith(prefix.key)) return prefix.value(raw.substring(prefix.key.length));
   }
@@ -135,6 +136,8 @@ String nativeMessage(String raw) {
     '缺少 id' => tr.memoryKeyMissing,
     '状态不合法' => tr.invalidState,
     '项目范围不符' => tr.memoryScopeWrong,
+    '记忆范围不符' => tr.memoryScopeMismatch,
+    '缺少账号、经验或结果' => tr.missingVerifyInput,
     '引用记录已变化' => tr.staleRef,
     '范围不明' => tr.unknownMode,
     '已停用或已删除' => tr.disabledOrRemoved,

@@ -831,5 +831,8 @@
   "attachmentsCount": "첨부 {p1}",
   "compactMemory": "기억 {p1}",
   "memoryPaused": "기억 끔",
-  "taskStep": "{p1}단계 · {p2}"
+  "taskStep": "{p1}단계 · {p2}",
+  "memoryScopeMismatch": "기억 범위 불일치",
+  "missingVerifyInput": "계정, 경험 또는 결과가 필요합니다",
+  "unknownMemoryAction": "알 수 없는 작업: {p1}"
 }

@@ -167,6 +167,24 @@ void main() {
     expect(d.skipTurn, isFalse);
   });
 
+  test('否定指令判定：间隔词也能识别，日常词不误判', () {
+    for (final t in const [
+      '不要把刚才说的记下来', '别把我说的记住', '我不希望你记住这件事',
+      '千万别把我刚才说的记下来', '这段对话不要保存到记忆里', '下次别用记忆回答我',
+      '这次不要使用智能记忆，打包应用', '禁止将对话写入记忆', '别再查询我的记忆了',
+      "Please don't remember this", 'Skip memory', '이 내용은 기억하지 마세요',
+    ]) {
+      expect(privateMemoryTurn(t), isTrue, reason: t);
+    }
+    for (final t in const [
+      '请记住：每次只编译 ARM64', '特别记录一下这个实验的结果', '别人记住的方法挺好的',
+      '别的功能要记住', '识别一下界面', '不要用旧版本', '我不得不记住这个密码',
+      'Remember: Use Dark Mode', '',
+    ]) {
+      expect(privateMemoryTurn(t), isFalse, reason: t);
+    }
+  });
+
   test('reset 清空 excluded / skipTurn', () {
     final d = MemDraft()
       ..sessionId = 's1'

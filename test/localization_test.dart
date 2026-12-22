@@ -104,6 +104,9 @@ void main() {
       expect(nativeMessage('这条事实键已被另一条记忆占用'), tr.duplicateFact);
       expect(nativeMessage('请求失败（HTTP 503），请重新连接后重试'), tr.failureHttp('503'));
       expect(nativeMessage('用户原文 · ABC 123'), '用户原文 · ABC 123');
+      expect(nativeMessage('记忆范围不符'), tr.memoryScopeMismatch);
+      expect(nativeMessage('缺少账号、经验或结果'), tr.missingVerifyInput);
+      expect(nativeMessage('未知操作：dumpAll'), tr.unknownMemoryAction('dumpAll'));
       expect(memoryReason('Some project note'), 'Some project note');
     }
   });

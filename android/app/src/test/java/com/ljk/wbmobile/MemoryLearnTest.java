@@ -144,6 +144,17 @@ public class MemoryLearnTest {
         assertEquals(1.0, MemoryLearn.similarity("一样的话", "一样的话"), 0.0001);
     }
 
+    @Test public void interposedNegationsProduceNoCandidates() {
+        for (String t : new String[]{
+                "不要把刚才说的记下来", "别把我说的记住", "我不希望你记住这件事",
+                "千万别把我刚才说的记下来", "这段对话不要保存到记忆里", "下次别用记忆回答我",
+                "以后不要把刚才说的这些内容记下来", "请不要把我刚才说的密码记下来"}) {
+            assertTrue(t, MemoryLearn.analyze(in(t)).isEmpty());
+        }
+        // “特别记录一下…”不是否定，不应被误判
+        assertTrue(MemoryLearn.analyze(in("特别记录一下以后打包只用 ARM64")).size() >= 1);
+    }
+
     @Test public void explicitPrivacyWinsOverRememberAndCorrectionCues() {
         MemoryLearn.Input in = new MemoryLearn.Input();
         in.text = "这次不要记住，下次打包优先使用测试签名";
