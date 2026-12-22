@@ -152,6 +152,7 @@ class _Bridge {
   int port = 8890;
   String session = 'original';
   bool loggedOut = false;
+  String loginOutcome = 'authenticated';
   bool failPrompt = false;
   bool rejectAnswer = false;
   bool restoring = false;
@@ -290,9 +291,11 @@ class _Bridge {
         }
         return 0;
       case 'openLogin':
-        (HttpOverrides.current as _Gateway).authenticated = true;
-        loggedOut = false;
-        return true;
+        if (loginOutcome == 'authenticated') {
+          (HttpOverrides.current as _Gateway).authenticated = true;
+          loggedOut = false;
+        }
+        return loginOutcome;
       case 'acpForgetSession':
         session = '';
         return true;
@@ -429,6 +432,28 @@ void main() {
       expect(find.text(tr.signOutTitle), findsOneWidget);
       await _tap(tester, find.text(cancel ? tr.cancel : tr.signOut).last);
     }
+
+    testWidgets('closing, failing and timing out do not start a second login poll', (tester) async {
+      gateway().authenticated = false;
+      final bridge = _Bridge()..session = '';
+      await bridge.launch(tester);
+      for (final pair in [
+        ('cancelled', tr.loginCancelled),
+        ('failed', tr.loginRejected),
+        ('timeout', tr.loginTimedOut),
+        ('offline', tr.connectionTimeout),
+      ]) {
+        bridge.loginOutcome = pair.$1;
+        await _tap(tester, find.text(tr.signInHere));
+        await tester.pump(const Duration(seconds: 16));
+        expect(find.text(pair.$2), findsOneWidget);
+        expect(bridge.requests('acpConnect'), isEmpty);
+      }
+      bridge.loginOutcome = 'authenticated';
+      await _tap(tester, find.text(tr.signInHere));
+      expect(find.byType(TextField), findsOneWidget);
+      expect(bridge.requests('acpConnect'), hasLength(1));
+    });
 
     testWidgets('cancel, then sign out and start a clean session', (tester) async {
       final bridge = _Bridge();

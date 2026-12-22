@@ -36,7 +36,6 @@
     <string name="login_prompt">로그인 후 여기로 돌아오면 자동으로 연결됩니다.</string>
     <string name="login_close">닫기</string>
     <string name="login_blocked">신뢰할 수 없는 로그인 주소를 차단했습니다</string>
-    <string name="login_ok">로그인된 것 같습니다. 닫기를 눌러 돌아가세요.</string>
     <string name="login_bad">로그인 링크가 잘못되었거나 신뢰할 수 없는 도메인입니다. 돌아가서 다시 시도하세요.</string>
     <string name="pair_channel">무선 디버깅 페어링</string>
     <string name="pair_description">알림에서 무선 디버깅용 6자리 코드를 입력합니다</string>
@@ -66,5 +65,5 @@
     <string name="auth_state_error">요청을 확인할 수 없습니다. 승인을 다시 시작하세요.</string>
     <string name="auth_code_missing">승인 코드를 받지 못했습니다.</string>
     <string name="login_open_wechat">WeChat을 열었습니다. 미니프로그램에서 승인하세요</string>
-    <string name="login_no_wechat">WeChat이 설치되어 있지 않아 WeChat 로그인을 완료할 수 없습니다</string>
+    <string name="login_no_wechat">WeChat을 열 수 없습니다. 설치 여부를 확인하거나 이 화면을 닫고 브라우저를 이용하세요.</string>
 </resources>

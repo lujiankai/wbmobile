@@ -36,7 +36,6 @@
     <string name="login_prompt">登录完成后回到这里，会自动继续连接</string>
     <string name="login_close">关闭</string>
     <string name="login_blocked">已阻止不受信任的登录地址</string>
-    <string name="login_ok">看起来已登录，可以点右上角「关闭」返回</string>
     <string name="login_bad">登录链接无效或域名不受信任，请返回重试</string>
     <string name="pair_channel">无线调试配对</string>
     <string name="pair_description">在通知栏直接输入无线调试的 6 位配对码</string>
@@ -66,5 +65,5 @@
     <string name="auth_state_error">state 校验失败，请重新点一次授权</string>
     <string name="auth_code_missing">没有拿到授权码（code 为空）</string>
     <string name="login_open_wechat">已调起微信，请在小程序里完成授权</string>
-    <string name="login_no_wechat">未安装微信，无法完成微信授权登录</string>
+    <string name="login_no_wechat">无法打开微信。请检查微信是否已安装，或关闭此页后改用系统浏览器。</string>
 </resources>

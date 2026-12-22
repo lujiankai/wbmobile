@@ -36,7 +36,6 @@
     <string name="login_prompt">ログイン後にここに戻ると自動で接続されます。</string>
     <string name="login_close">閉じる</string>
     <string name="login_blocked">信頼できないログイン URL をブロックしました</string>
-    <string name="login_ok">ログインできたようです。「閉じる」をタップして戻ってください。</string>
     <string name="login_bad">ログインリンクが無効か、信頼できないドメインです。戻ってやり直してください。</string>
     <string name="pair_channel">ワイヤレス デバッグのペア設定</string>
     <string name="pair_description">通知からワイヤレス デバッグの 6 桁のコードを入力します</string>
@@ -66,5 +65,5 @@
     <string name="auth_state_error">リクエストを確認できません。もう一度認可してください。</string>
     <string name="auth_code_missing">認可コードがありません。</string>
     <string name="login_open_wechat">WeChat を開いています。ミニプログラムで承認してください</string>
-    <string name="login_no_wechat">WeChat がインストールされていないため、WeChat ログインを完了できません</string>
+    <string name="login_no_wechat">WeChat を開けません。インストール状況を確認するか、この画面を閉じてブラウザで開いてください。</string>
 </resources>

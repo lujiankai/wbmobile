@@ -37,7 +37,6 @@
     <string name="login_prompt">Return here after signing in to connect automatically.</string>
     <string name="login_close">Close</string>
     <string name="login_blocked">Blocked an untrusted sign-in URL</string>
-    <string name="login_ok">You appear to be signed in. Tap Close to return.</string>
     <string name="login_bad">Invalid sign-in link or untrusted domain. Go back and try again.</string>
     <string name="pair_channel">Wireless debugging pairing</string>
     <string name="pair_description">Enter the 6-digit wireless debugging code in a notification</string>
@@ -67,5 +66,5 @@
     <string name="auth_state_error">Couldn’t verify this request. Start authorization again.</string>
     <string name="auth_code_missing">No authorization code was received.</string>
     <string name="login_open_wechat">Opening WeChat for sign-in…</string>
-    <string name="login_no_wechat">WeChat is not installed, so WeChat sign-in cannot be completed</string>
+    <string name="login_no_wechat">Cannot open WeChat. Check that it is installed or close this page and use your browser.</string>
 </resources>

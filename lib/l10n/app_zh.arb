@@ -162,6 +162,8 @@
   "checkingSignIn": "正在检查登录结果…",
   "signInFailed": "登录失败：{p1}",
   "waitingForSignIn": "还在等待登录结果{p1}",
+  "loginCancelled": "已取消登录，可以重新选择登录方式。",
+  "loginRejected": "授权未完成，请重试或用系统浏览器打开。",
   "loginTimedOut": "登录等待超时。已完成登录请点下方重新连接，也可以重新登录。",
   "emptyChatTitle": "今天想做什么？",
   "chatHistory": "历史会话",

@@ -46,7 +46,11 @@ public class LoginActivity extends Activity {
     private WebView web;
     private TextView tip;
     private ProgressBar bar;
-    private boolean reachedDonePage = false;
+    static final int TIMEOUT = RESULT_FIRST_USER;
+    static final int FAILED = RESULT_FIRST_USER + 1;
+    static final int OFFLINE = RESULT_FIRST_USER + 2;
+    private String sourcePage;
+    private boolean openingWechat;
     private volatile boolean polling = true;
     private Thread pollThread;
 
@@ -125,8 +129,8 @@ public class LoginActivity extends Activity {
                 final String target = req.getUrl().toString();
                 // 微信小程序授权：登录页 / URL Link 页会导航到 weixin://dl/business/…，
                 // WebView 自己拉不起微信，必须转成系统 Intent 交给微信客户端。
-                if (Endpoints.wechatScheme(target)) {
-                    openWechat(target);
+                if ("weixin".equalsIgnoreCase(req.getUrl().getScheme())) {
+                    openWechat(target, req.isForMainFrame());
                     return true;
                 }
                 if (!req.isForMainFrame() || Endpoints.loginAllowed(target)) return false;
@@ -148,22 +152,12 @@ public class LoginActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String u, android.graphics.Bitmap favicon) {
-                // 兜底：少数 WebView 对 JS 赋值的自定义协议不回调 shouldOverrideUrlLoading
-                if (u != null && Endpoints.wechatScheme(u)) {
+                if (u != null && "weixin".equalsIgnoreCase(Uri.parse(u).getScheme())) {
                     view.stopLoading();
-                    openWechat(u);
+                    openWechat(u, true);
+                    return;
                 }
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String u) {
-                if (u == null) return;
-                // 离开 /login、/oauth 并回到产品域名才算走完授权；Google/GitHub/微信 URL Link 的中间页不算
-                if (Endpoints.loginLanding(u) && !reachedDonePage) {
-                    reachedDonePage = true;
-                    tip.setText(ui(R.string.login_ok));
-                    tip.setTextColor(Color.parseColor("#3fb950"));
-                }
+                sourcePage = Endpoints.loginAllowed(u) ? u : null;
             }
         });
 
@@ -171,17 +165,33 @@ public class LoginActivity extends Activity {
             tip.setText(ui(R.string.login_bad));
             tip.setTextColor(Color.parseColor("#f85149"));
         } else {
+            sourcePage = url;
             web.loadUrl(url);
             startLoginStatusPolling();
         }
     }
 
-    /** 浏览器 / 微信小程序授权完成后，由系统拉起微信客户端。 */
-    private void openWechat(String url) {
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (openingWechat) {
+            openingWechat = false;
+            tip.setText(ui(R.string.login_prompt));
+        }
+    }
+
+    private void openWechat(String url, boolean mainFrame) {
+        if (openingWechat || isFinishing()) return;
+        if (!Endpoints.allowWechatLaunch(sourcePage, url, mainFrame)) {
+            if (mainFrame) tip.setText(ui(R.string.login_blocked));
+            return;
+        }
         try {
             Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            it.setPackage("com.tencent.mm");
             it.addCategory(Intent.CATEGORY_BROWSABLE);
             startActivity(it);
+            openingWechat = true;
             tip.setTextColor(Color.parseColor("#8b949e"));
             tip.setText(ui(R.string.login_open_wechat));
         } catch (ActivityNotFoundException | SecurityException e) {
@@ -197,6 +207,7 @@ public class LoginActivity extends Activity {
     private void startLoginStatusPolling() {
         if (pollThread != null) return;
         pollThread = new Thread(() -> {
+            long deadline = android.os.SystemClock.elapsedRealtime() + 300_000L;
             while (polling) {
                 try {
                     Thread.sleep(1000L);
@@ -204,12 +215,17 @@ public class LoginActivity extends Activity {
                     return;
                 }
                 if (!polling) return;
-                Boolean authed = accountAuthenticated();
-                if (authed == null || !authed) continue;
+                LoginStatus status = accountStatus();
+                if (status == LoginStatus.WAITING || status == LoginStatus.UNAVAILABLE) {
+                    if (android.os.SystemClock.elapsedRealtime() < deadline) continue;
+                }
+                int result = status == LoginStatus.AUTHENTICATED ? RESULT_OK
+                        : status == LoginStatus.FAILED ? FAILED
+                        : status == LoginStatus.UNAVAILABLE ? OFFLINE : TIMEOUT;
                 runOnUiThread(() -> {
                     if (polling && !isFinishing()) {
                         polling = false;
-                        setResult(RESULT_OK);
+                        setResult(result);
                         finish();
                     }
                 });
@@ -220,36 +236,33 @@ public class LoginActivity extends Activity {
         pollThread.start();
     }
 
-    /** 读本机网关的账号状态；网关未启动或请求异常返回 null（下次再试）。 */
-    private Boolean accountAuthenticated() {
+    private LoginStatus accountStatus() {
         try {
             int port = LocalServer.currentPort();
-            if (port <= 0) return null;
+            if (port <= 0) return LoginStatus.UNAVAILABLE;
             String key = LocalServer.keys().app;
             HttpURLConnection c = (HttpURLConnection) new URL(
                     "http://127.0.0.1:" + port + "/api/v1/auth/account/status")
                     .openConnection(java.net.Proxy.NO_PROXY);
             try {
+                c.setInstanceFollowRedirects(false);
                 c.setConnectTimeout(1200);
                 c.setReadTimeout(1800);
                 c.setRequestMethod("GET");
                 c.setRequestProperty("x-wb-token", key);
-                if (c.getResponseCode() != 200) return null;
+                if (c.getResponseCode() != 200) return LoginStatus.UNAVAILABLE;
                 ByteArrayOutputStream bos = new ByteArrayOutputStream();
                 try (InputStream in = c.getInputStream()) {
                     byte[] buf = new byte[4096];
                     int n;
                     while ((n = in.read(buf)) > 0 && bos.size() < 65536) bos.write(buf, 0, n);
                 }
-                org.json.JSONObject j = new org.json.JSONObject(
-                        new String(bos.toByteArray(), StandardCharsets.UTF_8));
-                org.json.JSONObject d = j.optJSONObject("data");
-                return (d == null ? j : d).optBoolean("authenticated", false);
+                return LoginStatus.parse(new String(bos.toByteArray(), StandardCharsets.UTF_8));
             } finally {
                 c.disconnect();
             }
-        } catch (Throwable notReady) {
-            return null;
+        } catch (Exception notReady) {
+            return LoginStatus.UNAVAILABLE;
         }
     }
 

@@ -307,6 +307,8 @@
       }
     }
   },
+  "loginCancelled": "Sign-in cancelled. Choose a sign-in method to try again.",
+  "loginRejected": "Authorization failed. Try again or use your browser.",
   "loginTimedOut": "Sign-in timed out. If you signed in, tap Reconnect below. Otherwise try signing in again.",
   "emptyChatTitle": "What would you like to do today?",
   "chatHistory": "Chat history",

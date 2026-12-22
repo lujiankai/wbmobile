@@ -666,7 +666,13 @@ public class MainActivity extends FlutterActivity {
         if (requestCode == REQ_LOGIN) {
             final MethodChannel.Result r = pendingLogin;
             pendingLogin = null;
-            if (r != null) r.success(true);
+            if (r != null) {
+                String outcome = resultCode == RESULT_OK ? "authenticated"
+                        : resultCode == LoginActivity.TIMEOUT ? "timeout"
+                        : resultCode == LoginActivity.OFFLINE ? "offline"
+                        : resultCode == LoginActivity.FAILED ? "failed" : "cancelled";
+                r.success(outcome);
+            }
             return;
         }
         if (requestCode == REQ_PICK) {

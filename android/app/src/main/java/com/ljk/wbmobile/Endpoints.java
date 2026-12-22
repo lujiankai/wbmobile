@@ -60,42 +60,35 @@ final class Endpoints {
         }
     }
 
-    /**
-     * 微信小程序授权协议（weixin://dl/business/...）。
-     * 这类地址不能交给 WebView，必须由 LoginActivity 转成系统 Intent 拉起微信客户端。
-     */
+    // Only accept WeChat mini-program links from the login flow, never arbitrary app schemes.
     static boolean wechatScheme(String url) {
         if (url == null) return false;
         try {
             URI u = new URI(url);
-            return "weixin".equalsIgnoreCase(u.getScheme()) && u.getRawUserInfo() == null;
+            if (!"weixin".equalsIgnoreCase(u.getScheme()) || !"dl".equalsIgnoreCase(u.getRawAuthority())
+                    || !("/business/".equals(u.getRawPath()) || "/business".equals(u.getRawPath()))
+                    || u.getRawQuery() == null) return false;
+            boolean appId = false, path = false;
+            for (String param : u.getRawQuery().split("&")) {
+                if (param.startsWith("t=") && param.length() > 2) return true;
+                if (param.startsWith("appid=wx") && param.length() > 8) appId = true;
+                if (param.startsWith("path=") && param.length() > 5) path = true;
+            }
+            return appId && path;
         } catch (Exception invalid) {
             return false;
         }
     }
 
-    /**
-     * 授权完成后是否落在产品域名上（且不再处于 /login、/oauth 路径）。
-     * 仅用于 LoginActivity 的“已登录”提示：Google / GitHub / 微信 URL Link 等中间跳转不算。
-     */
-    static boolean loginLanding(String url) {
-        if (url == null) return false;
-        try {
-            URI u = new URI(url);
-            if (!"https".equalsIgnoreCase(u.getScheme()) || u.getHost() == null
-                    || u.getRawUserInfo() != null) return false;
-            String path = u.getPath() == null ? "" : u.getPath();
-            if (path.contains("/login") || path.contains("/oauth")) return false;
-            String host = u.getHost().toLowerCase(Locale.ROOT);
-            for (String h : new String[]{
-                    "www.workbuddy.cn", "workbuddy.cn", "www.workbuddy.ai", "workbuddy.ai",
-                    "www.codebuddy.cn", "codebuddy.cn", "codebuddy.ai", "www.codebuddy.ai",
-                    "wb.tencentbuddy.com", "copilot.tencent.com", "staging-copilot.tencent.com"}) {
-                if (host.equals(h) || host.endsWith("." + h)) return true;
-            }
-            return false;
-        } catch (Exception invalid) {
-            return false;
+    static boolean allowWechatLaunch(String source, String target, boolean mainFrame) {
+        if (!mainFrame || !loginAllowed(source) || !wechatScheme(target)) return false;
+        switch (URI.create(source).getHost().toLowerCase(Locale.ROOT)) {
+            case "www.workbuddy.cn": case "workbuddy.cn": case "wb.tencentbuddy.com":
+            case "www.workbuddy.ai": case "workbuddy.ai": case "copilot.tencent.com":
+            case "www.codebuddy.cn": case "codebuddy.cn": case "open.weixin.qq.com":
+            case "wxmpurl.cn": case "www.wxmpurl.cn": case "wxaurl.cn": case "www.wxaurl.cn":
+                return true;
+            default: return false;
         }
     }
 }

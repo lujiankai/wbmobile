@@ -162,6 +162,8 @@
   "checkingSignIn": "ログインを確認中…",
   "signInFailed": "ログインできませんでした。{p1}",
   "waitingForSignIn": "ログインを待機中{p1}",
+  "loginCancelled": "ログインをキャンセルしました。ログイン方法を選び直せます。",
+  "loginRejected": "認証できませんでした。再試行するか、ブラウザで開いてください。",
   "loginTimedOut": "ログインがタイムアウトしました。ログイン済みなら下の再接続をタップし、未完了ならログインし直してください。",
   "emptyChatTitle": "今日は何をしましょうか？",
   "chatHistory": "チャット履歴",

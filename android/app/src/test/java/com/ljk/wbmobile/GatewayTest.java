@@ -240,13 +240,28 @@ public class GatewayTest {
                 "weixin://user@dl/business/?t=x", "javascript:alert(1)", ""}) {
             assertFalse(bad, Endpoints.wechatScheme(bad));
         }
-        // 登录完成提示只落在产品域名，中间跳转（Google/GitHub/微信 URL Link）不算
-        assertTrue(Endpoints.loginLanding("https://www.workbuddy.ai/home?x=1"));
-        assertTrue(Endpoints.loginLanding("https://www.workbuddy.cn/plugin/done"));
-        for (String mid : new String[]{"https://accounts.google.com/o/oauth2/auth",
-                "https://github.com/login/oauth/authorize", "https://wxmpurl.cn/gUghONJlNrq",
-                "https://www.workbuddy.ai/login/?state=x", "https://www.workbuddy.cn/oauth/callback"}) {
-            assertFalse(mid, Endpoints.loginLanding(mid));
+        String ticket = "weixin://dl/business/?t=sample";
+        assertTrue(Endpoints.allowWechatLaunch("https://www.workbuddy.cn/login", ticket, true));
+        assertTrue(Endpoints.allowWechatLaunch("https://wxmpurl.cn/sample", ticket, true));
+        assertFalse(Endpoints.allowWechatLaunch("https://www.workbuddy.cn/login", ticket, false));
+        assertFalse(Endpoints.allowWechatLaunch("https://github.com/login", ticket, true));
+        assertFalse(Endpoints.allowWechatLaunch(null, ticket, true));
+        assertFalse(Endpoints.allowWechatLaunch("https://example.org", ticket, true));
+        for (String bad : new String[]{"weixin://dl/business/?t=", "weixin://dl/business/",
+                "weixin://dl/other/?t=x", "weixin://dl:80/business/?t=x",
+                "weixin://dl/business/?appid=wx123", "weixin://other/business/?t=x"}) {
+            assertFalse(bad, Endpoints.wechatScheme(bad));
+        }
+    }
+
+    @Test public void signInRequiresExplicitEngineConfirmation() {
+        assertEquals(LoginStatus.AUTHENTICATED, LoginStatus.parse("{\"data\":{\"authenticated\":true}}"));
+        assertEquals(LoginStatus.AUTHENTICATED, LoginStatus.parse("{\"authenticated\":true}"));
+        assertEquals(LoginStatus.WAITING, LoginStatus.parse("{\"authenticated\":false}"));
+        assertEquals(LoginStatus.FAILED, LoginStatus.parse(
+                "{\"data\":{\"authenticated\":false,\"loginError\":\"account.login.failed\"}}"));
+        for (String invalid : new String[]{"", "{}", "{\"authenticated\":\"true\"}", "{\"data\":null}"}) {
+            assertEquals(LoginStatus.UNAVAILABLE, LoginStatus.parse(invalid));
         }
     }
 

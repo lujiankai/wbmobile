@@ -3553,6 +3553,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() {
       _loginSite = site;
       _loginBusy = true;
+      _loginHost = '';
       _loginLabel = () => tr.gettingSignInLink;
       _loginErr = '';
     });
@@ -3585,10 +3586,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (!mounted || !_needLogin) return;
         setState(() => _loginLabel = () => tr.finishBrowserLogin);
       } else {
-        await _native.invokeMethod('openLogin', {'url': url});
+        final outcome = await _native.invokeMethod<String>('openLogin', {'url': url});
         if (!mounted || !_needLogin) return;
         setState(() => _loginLabel = () => tr.checkingSignIn);
+        // Closing the page can race with a successful authorization.
         await _checkLoginOnce();
+        if (!mounted || !_needLogin) return;
+        if (outcome != 'authenticated') {
+          setState(() => _loginLabel = () => switch (outcome) {
+            'timeout' => tr.loginTimedOut,
+            'offline' => tr.connectionTimeout,
+            'failed' => tr.loginRejected,
+            _ => tr.loginCancelled,
+          });
+          return;
+        }
       }
       if (mounted && _needLogin) _pollLogin();
     } catch (e) {
