@@ -13,7 +13,7 @@ final class GatewayPolicy {
     private static final Pattern STATIC = Pattern.compile(
             "/(?:index\\.html|app\\.js|style\\.css|sw\\.js|manifest\\.webmanifest|icon\\.svg|icon-(?:192|512)\\.png)?");
     private static final Pattern OPENAI_PATH = Pattern.compile("/(?:v1/)?(?:models|chat/completions)");
-    private static final Pattern API = Pattern.compile("/api/v1/(?:health|acp(?:/connect)?|auth/account/(?:login|status)"
+    private static final Pattern API = Pattern.compile("/api/v1/(?:health|acp(?:/connect)?|auth/account/(?:login|logout|status)"
             + "|plugins/(?:marketplaces/browse|uninstall)|sessions(?:/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,255}(?:/history|/replay|/rename)?)?)");
     private static final SecureRandom RANDOM = new SecureRandom();
     final String app = randomToken();
@@ -98,6 +98,12 @@ final class GatewayPolicy {
         if (site != null && !"same-origin".equals(site) && !"none".equals(site)) return 403;
         String key = r.headers.get("x-wb-token");
         switch (route) {
+            case PROXY:
+                if ("/api/v1/auth/account/logout".equals(r.path)) {
+                    if (!"POST".equals(r.method)) return 405;
+                    return matches(app, key) ? 0 : 401;
+                }
+                break;
             case OPENAI:
                 String auth = r.headers.get("authorization");
                 return auth != null && auth.regionMatches(true, 0, "Bearer ", 0, 7)

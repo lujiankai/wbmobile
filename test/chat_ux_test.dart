@@ -15,11 +15,19 @@ const _photo = 'photo.jpg';
 
 // 走真实的 WbRest 请求与解码流程，不访问设备或本机端口。
 class _Gateway extends HttpOverrides {
+  bool authenticated = true;
+  bool failStatus = false;
+  bool ignoreLogout = false;
+  String uid = 'test-user';
+  int logouts = 0;
+
   @override
-  HttpClient createHttpClient(SecurityContext? context) => _Client();
+  HttpClient createHttpClient(SecurityContext? context) => _Client(this);
 }
 
 class _Client extends Fake implements HttpClient {
+  _Client(this.gateway);
+  final _Gateway gateway;
   static bool replayReply=false;
   @override
   Duration? connectionTimeout;
@@ -32,10 +40,21 @@ class _Client extends Fake implements HttpClient {
 
   @override
   Future<HttpClientRequest> openUrl(String method, Uri url) async {
+    if (url.path == '/api/v1/auth/account/logout') {
+      expect(method, 'POST');
+      gateway.logouts++;
+      if (!gateway.ignoreLogout) gateway.authenticated = false;
+      return _Request({'data': {'success': true}});
+    }
+    if (url.path == '/api/v1/auth/account/status' && gateway.failStatus) {
+      throw const SocketException('engine offline');
+    }
     final body = switch (url.path) {
+      '/api/v1/auth/account/login' => {'data': {'authUrl': 'https://example.com/login'}},
       '/_env' => {'engineUp': true},
       '/api/v1/auth/account/status' => {
-        'authenticated': true, 'account': {'userId': 'test-user'},
+        'authenticated': gateway.authenticated,
+        if (gateway.authenticated) 'account': {'userId': gateway.uid},
       },
       '/api/v1/health' => {'ok': true},
       '/_attach' => {'path': '/sdcard/${url.queryParameters['name']}'},
@@ -91,6 +110,9 @@ class _Client extends Fake implements HttpClient {
 }
 
 class _Headers extends Fake implements HttpHeaders {
+  @override
+  ContentType? contentType;
+
   @override
   void set(String name, Object value, {bool preserveHeaderCase = false}) {}
 }
@@ -203,7 +225,9 @@ class _Bridge {
       case 'memCall':
         final op = call.arguments['op'] as String;
         memoryEvents.add(op);
-        if (op == 'ownerId') return '{"owner":"fake-owner"}';
+        if (op == 'ownerId') {
+          return jsonEncode({'owner': jsonDecode(call.arguments['args'])['uid'] == 'other' ? 'other-owner' : 'fake-owner'});
+        }
         if(op=='receipt'){ return jsonEncode({
           'tokens':63,'pending':1,'items':[
             {'kind':'injected','summary':'模拟记忆'},
@@ -265,6 +289,13 @@ class _Bridge {
           }
         }
         return 0;
+      case 'openLogin':
+        (HttpOverrides.current as _Gateway).authenticated = true;
+        loggedOut = false;
+        return true;
+      case 'acpForgetSession':
+        session = '';
+        return true;
       case 'acpNewSession':
         return session = 'new';
       case 'acpCall':
@@ -388,6 +419,155 @@ void main() {
     addTearDown(() => HttpOverrides.global = previous);
   });
 
+
+  group('account access', () {
+    _Gateway gateway() => HttpOverrides.current as _Gateway;
+
+    Future<void> signOut(WidgetTester tester, {bool cancel = false}) async {
+      await _tap(tester, find.byTooltip(tr.menu));
+      await _tap(tester, find.text(tr.signOut));
+      expect(find.text(tr.signOutTitle), findsOneWidget);
+      await _tap(tester, find.text(cancel ? tr.cancel : tr.signOut).last);
+    }
+
+    testWidgets('cancel, then sign out and start a clean session', (tester) async {
+      final bridge = _Bridge();
+      await bridge.launch(tester);
+      await _compose(tester);
+      await signOut(tester, cancel: true);
+      expect(gateway().logouts, 0);
+      expect(_input(tester), _draft);
+      await signOut(tester);
+      expect(gateway().logouts, 1);
+      expect(find.text(tr.signedOutHint), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byTooltip(tr.menu), findsNothing);
+      expect(bridge.session, isEmpty);
+      await _tap(tester, find.text(tr.signInHere));
+      expect(_input(tester), isEmpty);
+      expect(find.text(_file), findsNothing);
+      expect(bridge.session, 'new');
+    });
+
+    testWidgets('a running turn must finish before signing out', (tester) async {
+      final bridge = _Bridge();
+      await bridge.launch(tester);
+      await _send(tester, _draft);
+      await tester.tap(find.byTooltip(tr.menu));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text(tr.signOut));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text(tr.waitForReply), findsOneWidget);
+      expect(find.text(tr.signOutTitle), findsNothing);
+      expect(gateway().logouts, 0);
+      bridge.finish();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('logout must be confirmed by account status', (tester) async {
+      gateway().ignoreLogout = true;
+      final bridge = _Bridge();
+      await bridge.launch(tester);
+      await tester.enterText(find.byType(TextField), _draft);
+      await signOut(tester);
+      expect(find.text(tr.signOutFailed), findsOneWidget);
+      expect(_input(tester), _draft);
+      expect(bridge.requests('acpForgetSession'), isEmpty);
+    });
+
+    testWidgets('expired at startup never reconnects an unauthorized session', (tester) async {
+      gateway().authenticated = false;
+      final bridge = _Bridge();
+      await bridge.launch(tester);
+      expect(find.text(tr.accountExpired), findsOneWidget);
+      expect(bridge.requests('acpReplay'), isEmpty);
+      await _tap(tester, find.text(tr.signedInReconnect));
+      expect(find.text(tr.notSignedInYet), findsOneWidget);
+      expect(find.text(tr.signInAgain), findsOneWidget);
+    });
+
+    testWidgets('expired before send blocks request and preserves same-account draft', (tester) async {
+      final bridge = _Bridge();
+      await bridge.launch(tester);
+      await _compose(tester);
+      gateway().authenticated = false;
+      await _send(tester);
+      await tester.pumpAndSettle();
+      expect(bridge.requests('acpPrompt'), isEmpty);
+      expect(find.text(tr.accountExpired), findsOneWidget);
+      await _tap(tester, find.text(tr.signInAgain));
+      expect(gateway().logouts, 0);
+      expect(bridge.session, 'original');
+      expect(_input(tester), _draft);
+      expect(find.text(_file), findsOneWidget);
+      expect(bridge.requests('acpPrompt'), isEmpty);
+    });
+
+    testWidgets('expired mid-turn restores the message without resending it', (tester) async {
+      final bridge = _Bridge()..enableMemory = true;
+      await bridge.launch(tester);
+      await _send(tester, _draft);
+      bridge.emit({'id': 1, 'error': {
+        'message': 'Request rejected',
+        'data': {'category': 'auth', 'statusCode': 401},
+      }});
+      await tester.pumpAndSettle();
+      expect(find.text(tr.accountExpired), findsOneWidget);
+      await _tap(tester, find.text(tr.signInAgain));
+      expect(gateway().logouts, 1);
+      expect(bridge.requests('acpPrompt'), hasLength(1));
+      expect(bridge.requests('acpForgetSession'), isEmpty);
+      expect(bridge.session, 'original');
+      expect(_input(tester), _draft);
+    });
+
+    testWidgets('ACP expiry overrides cached status and never reuses drafts on a different account', (tester) async {
+      final bridge = _Bridge();
+      await bridge.launch(tester);
+      await _send(tester, _draft);
+      bridge.emit({'id': 1, 'error': {
+        'code': -32000, 'message': 'Authentication required',
+        'data': {'category': 'auth', 'subcategory': 'auth_expired', 'code': 14015},
+      }});
+      await tester.pumpAndSettle();
+      expect(find.text(tr.accountExpired), findsOneWidget);
+      expect(gateway().logouts, 0);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text(tr.signInAgain), findsOneWidget);
+      gateway().uid = 'other';
+      await _tap(tester, find.text(tr.signInAgain));
+      expect(gateway().logouts, 1);
+      expect(bridge.session, 'new');
+      expect(_input(tester), isEmpty);
+      expect(find.text(_draft), findsNothing);
+      expect(bridge.requests('acpPrompt'), hasLength(1));
+    });
+
+    testWidgets('network failures and custom model auth do not sign out', (tester) async {
+      final bridge = _Bridge();
+      await bridge.launch(tester);
+      gateway().failStatus = true;
+      await _send(tester, _draft);
+      bridge.emit({'id': 1, 'error': {
+        'code': -32000, 'message': 'Authentication required',
+        'data': {'category': 'custom_model_auth'},
+      }});
+      await tester.pumpAndSettle();
+      expect(find.text(tr.accountExpired), findsNothing);
+      expect(_input(tester), _draft);
+      expect(gateway().logouts, 0);
+      gateway().failStatus = false;
+      gateway().authenticated = false;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text(tr.accountExpired), findsOneWidget);
+    });
+  });
 
   group('alpha80', () {
     tearDown(() => languages.apply('zh', const []));

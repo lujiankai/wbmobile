@@ -98,6 +98,15 @@ class WbAcp {
     _connecting = null;
   });
 
+  /// 账号切换后同时清掉原生回放缓存和 Dart 端的游标，不删除历史文件。
+  Future<void> forgetSession() async {
+    if (_connecting != null) await _connecting;
+    await _m.invokeMethod<bool>('acpForgetSession');
+    sessionId = null;
+    _turn = null;
+    _lastSeq = 0;
+  }
+
   /// 用户重连或重启引擎后必须重新握手。恢复失败时保留原 ID，避免误发到新会话。
   Future<void> reconnect() async {
     final pending = _connecting;

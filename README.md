@@ -4,7 +4,7 @@
 
 **让 AI 直接在你的安卓手机上干活。** 登录 WorkBuddy 账号，就能让它整理本机文件、运行命令，或在授权后操作 App。任务引擎跑在手机上，无需连接电脑，也不用另填 API Key。
 
-**[下载 APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha80/wb-2.0.0-alpha80-arm64.apk)** · Android 8.0+ · arm64-v8a · [快速上手](#quick-start)
+**[下载 APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha81/wb-2.0.0-alpha81-arm64.apk)** · Android 8.0+ · arm64-v8a · [快速上手](#quick-start)
 
 > “把手机下载目录里这周的 PDF 按日期列成表，标出文件名相似的几组。先给我看清单，别移动文件。”
 
@@ -158,6 +158,10 @@ AI 干活时顶栏下方浮出一条胶囊，三种状态文字：
 ---
 
 ## 3. 登录账号
+
+点 **☰ → 退出登录** 并确认。请先结束当前任务，保存需要的草稿。主动退出会清空未发送的草稿和附件选择，保留已保存的会话和本机记忆。
+
+看到认证过期提示时，点 **重新登录**。在应用仍运行的情况下，用同一账号登录可接回原会话和草稿。切换账号会清空旧界面，失败的消息不会自动重发。
 
 引擎启动时若发现需要授权，主界面会整块换成登录页：
 
@@ -743,6 +747,14 @@ http://127.0.0.1:3846/
 ---
 
 ## 版本记录
+
+**2.0.0-alpha81** · Android 8.0+ · arm64-v8a · [下载 APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha81/wb-2.0.0-alpha81-arm64.apk) · [更新说明](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha81)
+
+### alpha81 · 退出登录与认证过期提醒
+
+看到认证过期提示时，点 **重新登录**。在应用仍运行的情况下，用同一账号登录可接回原会话和草稿。切换账号会清空旧界面，失败的消息不会自动重发。
+
+可直接覆盖安装 alpha80，无需卸载。
 
 **2.0.0-alpha80** · Android 8.0+ · arm64-v8a · [下载 APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha80/wb-2.0.0-alpha80-arm64.apk) · [更新说明](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha80)
 

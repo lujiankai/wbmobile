@@ -4,7 +4,7 @@
 
 **Give your AI assistant a task on the phone itself.** Sign in with WorkBuddy to organize files, run commands and control Android apps with your permission. The agent runs on your phone, with no paired computer or separate API key required.
 
-**[Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha80/wb-2.0.0-alpha80-arm64.apk)** · Android 8.0+ · arm64-v8a · [Quick start](#quick-start)
+**[Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha81/wb-2.0.0-alpha81-arm64.apk)** · Android 8.0+ · arm64-v8a · [Quick start](#quick-start)
 
 > Try asking “List this week’s PDFs in my Downloads folder by date. Flag groups with similar filenames. Show me the list before moving anything.”
 
@@ -98,6 +98,10 @@ With Android notifications enabled, pull down the notification shade to check el
 While the app is in the background, tap a notification to see a result, review a permission or answer a question. The notifications omit message text and tool arguments. Android lets you manage progress (Background service and progress), requests (Permissions and questions) and results (Task results) separately.
 
 ## 3. Sign in
+
+Choose **☰ → Sign out** and confirm. Finish any running task and save drafts you need first. Signing out clears unsent drafts and attachment selections. Saved chats and on-device memories stay on the device.
+
+When your session expires, tap **Sign in again**. Use the same account while the app is still running to resume your chat and draft. Switching accounts clears the previous view. Failed messages are never resent automatically.
 
 Select **WeChat** for a China account, **Google / GitHub** for an international account, **Company SSO** for corporate sign-in, or **iOA** for internal Tencent accounts. Use the provider associated with your existing account.
 
@@ -282,6 +286,14 @@ Open **Runtime** to check the active access method, engine status, wireless conn
 ---
 
 ## Release history
+
+**2.0.0-alpha81** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha81/wb-2.0.0-alpha81-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha81)
+
+### alpha81 · Sign out and recover an expired session
+
+When your session expires, tap **Sign in again**. Use the same account while the app is still running to resume your chat and draft. Switching accounts clears the previous view. Failed messages are never resent automatically.
+
+Install over alpha80 without uninstalling it first.
 
 **2.0.0-alpha80** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha80/wb-2.0.0-alpha80-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha80)
 

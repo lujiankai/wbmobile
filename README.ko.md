@@ -4,7 +4,7 @@
 
 **스마트폰에서 하던 일을 AI에게 맡겨 보세요.** WorkBuddy 계정으로 로그인하면 기기의 파일을 정리하고 명령을 실행하거나 권한을 허용한 범위에서 앱을 조작할 수 있습니다. 작업 엔진이 스마트폰에서 실행되므로 PC 연결이나 별도의 API 키가 필요 없습니다.
 
-**[APK 다운로드](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha80/wb-2.0.0-alpha80-arm64.apk)** · Android 8.0+ · arm64-v8a · [빠른 시작](#quick-start)
+**[APK 다운로드](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha81/wb-2.0.0-alpha81-arm64.apk)** · Android 8.0+ · arm64-v8a · [빠른 시작](#quick-start)
 
 > 이렇게 요청해 보세요. “다운로드 폴더에서 이번 주 PDF를 날짜순으로 정리해서 표로 보여 줘. 이름이 비슷한 파일끼리 표시하고 파일은 아직 옮기지 마.”
 
@@ -98,6 +98,10 @@ Android 알림을 허용하면 알림창에서 현재 단계, 경과 시간, 도
 앱이 백그라운드에 있을 때 작업이 완료되거나 실패한 경우, 권한 승인이나 답변이 필요한 경우 알림을 눌러 앱으로 돌아올 수 있습니다. 알림에는 메시지 본문이나 도구에 전달한 값이 표시되지 않습니다. Android 설정에서 진행 상황(백그라운드 실행 및 진행 상황), 승인과 질문(권한 및 질문), 결과(작업 결과) 알림을 따로 관리할 수 있습니다.
 
 ## 3. 계정 로그인
+
+실행 중인 작업을 끝내고 필요한 초안을 저장한 후 **☰ → 로그아웃** 을 선택하고 확인하세요. 로그아웃하면 보내지 않은 초안과 첨부 파일 선택이 지워집니다. 저장된 대화와 기기 메모리는 유지됩니다.
+
+인증이 만료되면 **다시 로그인** 을 누르세요. 앱을 종료하지 않고 같은 계정으로 로그인하면 기존 대화와 초안을 이어갈 수 있습니다. 다른 계정으로 전환하면 이전 화면이 초기화됩니다. 전송에 실패한 메시지는 자동으로 다시 보내지 않습니다.
 
 중국 내 계정은 **「WeChat 로그인」**, 해외 계정은 **「Google / GitHub」**, 기업 계정은 **「회사 통합 인증」**을 선택하세요. **「iOA」**는 Tencent 사내용입니다.
 
@@ -282,6 +286,14 @@ Android 알림을 허용하면 알림창에서 현재 단계, 경과 시간, 도
 ---
 
 ## 버전 기록
+
+**2.0.0-alpha81** · Android 8.0+ · arm64-v8a · [APK 다운로드](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha81/wb-2.0.0-alpha81-arm64.apk) · [릴리스 노트](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha81)
+
+### alpha81 · 로그아웃 및 인증 만료 알림
+
+인증이 만료되면 **다시 로그인** 을 누르세요. 앱을 종료하지 않고 같은 계정으로 로그인하면 기존 대화와 초안을 이어갈 수 있습니다. 다른 계정으로 전환하면 이전 화면이 초기화됩니다. 전송에 실패한 메시지는 자동으로 다시 보내지 않습니다.
+
+alpha80을 삭제하지 않고 바로 업데이트할 수 있습니다.
 
 **2.0.0-alpha80** · Android 8.0+ · arm64-v8a · [APK 다운로드](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha80/wb-2.0.0-alpha80-arm64.apk) · [릴리스 노트](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha80)
 

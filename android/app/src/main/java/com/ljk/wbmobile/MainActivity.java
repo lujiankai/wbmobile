@@ -354,6 +354,12 @@ public class MainActivity extends FlutterActivity {
             }
 
             // ---------------- ACP：连接在 Java，UI 只下指令 ----------------
+            case "acpForgetSession":
+                new Thread(() -> {
+                    acp.reset();
+                    runOnUiThread(() -> result.success(true));
+                }, "wb-acp-forget").start();
+                return;
             case "acpConnect": {
                 final String base = "http://127.0.0.1:" + (this.server == null ? 0 : this.server.port());
                 new Thread(() -> {

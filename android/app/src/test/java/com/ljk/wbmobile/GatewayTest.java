@@ -32,6 +32,17 @@ public class GatewayTest {
         return policy.authorize(r, GatewayPolicy.route(r.path), 3847);
     }
 
+    @Test public void accountLogoutRequiresAppPost() throws Exception {
+        String path = "/api/v1/auth/account/logout";
+        String key = "X-WB-Token: " + policy.app + "\r\n";
+        assertEquals(0, status(path, key));
+        assertEquals(401, status(path, ""));
+        assertEquals(401, status(path, "X-WB-Token: " + policy.issueWebKey() + "\r\n"));
+        GatewayRequest get = GatewayRequest.readHead(input(
+                "GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1:3847\r\n" + key + "\r\n"));
+        assertEquals(405, policy.authorize(get, GatewayPolicy.route(path), 3847));
+    }
+
     @Test public void rejectMissingAndCrossSiteCredentials() throws Exception {
         for (String path : Arrays.asList("/_cfg", "/_diag", "/_adb/shell", "/_env/root", "/_exec",
                 "/_memory", "/_skills", "/_plugins", "/_connectors/oauth/start", "/mcp",

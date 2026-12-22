@@ -25,8 +25,8 @@ android {
         // targetSdk>=35 在 Android 15/16 上强制 edge-to-edge，adjustResize 失效、
         // 键盘盖住输入框；原生接管 insets 又会打乱 WebView 内的 safe-area。
         targetSdk = 34
-        versionCode = 180
-        versionName = "2.0.0-alpha80"
+        versionCode = 181
+        versionName = "2.0.0-alpha81"
 
         // 注意：这里不要再写 ndk { abiFilters } —— 它和 --split-per-abi 冲突
         // （AGP 会直接报 "Conflicting configuration"）。

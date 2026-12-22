@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'l10n/generated/app_localizations.dart';
+import 'wb/account_auth.dart';
 import 'wb/acp.dart';
 import 'wb/chat_input.dart';
 import 'wb/chat_activity.dart';
@@ -401,6 +402,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   // 登录（引擎要账号凭证，光有本机密码不够）
   bool _needLogin = false;
+  bool _expired = false;
+  bool _renewCredentials = false;
+  bool _checkingLogin = false;
+  int _authEpoch = 0;
   String _loginSite = 'internal';
   String Function() _loginLabel = () => '';
   String get _loginTip => _loginLabel();
@@ -492,10 +497,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed || _starting || _switching) return;
     if (_needLogin) {
-      _checkLoginOnce();
+      if (!_loginBusy) _checkLoginOnce();
       return;
     }
     if (!_ready) return;
+    if (!_busy && !_uploading) unawaited(_checkExpiry());
     // 只补前后台切换期间的事件，不在登录中重复创建会话。
     _bus.connect().catchError((Object e) {
       if (!mounted) return;
@@ -548,7 +554,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (!mounted) return;
       await _loadUsage();
       await _refreshOwner();
-      if (!mounted) return;
+      if (!mounted || _needLogin) return;
       var restoreHistory = false;
       // 页面在轮次进行中被系统回收后重建：当前轮先以占位气泡恢复，之前的消息也要一并拉回来。
       var restoringTurn = false;
@@ -590,6 +596,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       await _loadConfigOptions();
       await _loadMemPrefs();
       if (_ownerId == null) await _refreshOwner();
+      if (!mounted || _needLogin) return;
       await _loadMemSession();
       if (mounted && !_scopeConflict) {
         setState(() => _restoreActivity(_bus.sessionId!, _msgs));
@@ -624,22 +631,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (mounted) _toBottom();
     } catch (e) {
       if (!mounted) return;
-      final msg = '$e';
-      if (msg.contains('Authentication required') || msg.contains('authenticated')) {
-        setState(() {
-          _needLogin = true;
-          _ownerId = null;
-          _activity.restore(null);
-          _sessionCredits=0;
-          _costs.clear();
-          _drafts.clear();
-          _failedDrafts.clear();
-          _contexts.clear();
-          _mem.reset();
-          _recentLearn.clear();
-          _lastTurnInfo = null;
-          _err = null;
-        });
+      if (accountAuthExpired(e)) {
+        _showLogin(expired: _bus.sessionId != null || _ownerId != null, renew: true);
       } else {
         setState(() => _err = _pretty(e));
       }
@@ -1091,6 +1084,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     String? owner;
     try {
       final st = await rest.accountStatus().timeout(const Duration(seconds: 5));
+      if (!mounted || rest != _rest || _needLogin) return;
+      if (st['authenticated'] == false && !_busy) {
+        // Before alpha81 there was no sign-in marker. Recorded usage also
+        // distinguishes an upgrade with expired credentials from first launch.
+        final signedIn = await kvGet('auth.signedIn');
+        if (!mounted || rest != _rest) return;
+        final returning = signedIn == '1' || (signedIn == null && _usage.isNotEmpty);
+        _showLogin(status: st, expired: returning || _ownerId != null ||
+            _bus.sessionId != null || (_env['acpSession'] ?? '').toString().isNotEmpty);
+        return;
+      }
       final acc = st['account'];
       final uid = acc is Map ? (acc['userId'] ?? '').toString() : '';
       if (st['authenticated'] == true && uid.isNotEmpty) {
@@ -1117,6 +1121,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _mem.reset(sessionId: _bus.sessionId, ownerId: owner, projectId: '');
       });
       if (owner!=null) {
+        unawaited(kvSet('auth.signedIn', '1'));
         final raw = await kvGet('activity.$owner');
         if (mounted && _ownerId==owner) setState(()=>_activity.restore(raw));
       }
@@ -1292,7 +1297,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (_preparing || _switching || _restarting) return;
     final originalOwner = _ownerId;
     await _refreshOwner();
-    if (!mounted) return;
+    if (!mounted || _needLogin) return;
     if (_ownerId != originalOwner) await _loadMemSession();
     if (!mounted) return;
     final owner = _ownerId;
@@ -1610,9 +1615,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (sid0 == null || !valid()) return false;
     _refundTurn = null;
     _learnOnSuccess = null;
-    if (_memEnabled && owner0 != null && owner0.isNotEmpty) {
+    if (!_memEnabled || owner0 == null || owner0.isEmpty) {
+      await _checkExpiry();
+      if (!valid()) return false;
+    } else {
       await _refreshOwner();
-      if (!mounted) return false;
+      if (!mounted || _needLogin) return false;
       if (_ownerId != owner0) {
         await _loadMemSession();
         _notice(tr.accountChanged);
@@ -2124,7 +2132,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   /// 这一轮结束：不管是正常、出错还是被用户停掉，都走这里收尾
-  void _finishTurn({String? error, bool stopped = false, bool unsent = false}) {
+  void _finishTurn({String? error, Object? engineError, bool stopped = false, bool unsent = false}) {
     final bot = _active;
     if (!mounted || bot == null) return;
     final refund = _refundTurn;
@@ -2214,6 +2222,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         };
       }
     }
+    if (error != null && accountAuthExpired(engineError ?? error)) {
+      _showLogin(expired: true, renew: true);
+      return;
+    }
+    if (error != null) unawaited(_checkExpiry());
     _toBottom();
     if (_pendingReconnect) _afterSkillsChange();
   }
@@ -2281,7 +2294,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   void _onEvent(WbEvent e) {
-    if (!mounted) return;
+    if (!mounted || _needLogin) return;
 
     if (e.isTurnResult) {
       final result = e.json['result'];
@@ -2293,12 +2306,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         'max_turn_requests' => tr.turnLimit,
         _ => null,
       };
-      _finishTurn(error: err, stopped: reason == 'cancelled' || reason == 'canceled',
+      _finishTurn(error: err, engineError: e.json['error'], stopped: reason == 'cancelled' || reason == 'canceled',
           unsent: rejected && result is Map && result.containsKey('sensitiveInputDecision'));
       return;
     }
     if (e.isTransportError) {
-      _finishTurn(error: e.errorMessage, unsent: e.json['wbUnsent'] == true);
+      _finishTurn(error: e.errorMessage, engineError: e.json['error'], unsent: e.json['wbUnsent'] == true);
       return;
     }
 
@@ -2585,11 +2598,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final compact = available<550 || MediaQuery.viewInsetsOf(context).bottom>0;
     final canAct = _ready && !_busy && !_stopping && !_uploading;
     return Scaffold(
-      drawer: _drawer(),
+      drawer: _needLogin ? null : _drawer(),
       body: SafeArea(
         child: Column(
           children: [
-            _topBar(),
+            if (!_needLogin) _topBar(),
             if (_busy) _runIsland(),
             if (_switching) const LinearProgressIndicator(minHeight: 2),
             if (!compact && usage != null && usage.visible && !_switching && !_starting &&
@@ -2624,7 +2637,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       ? _trajectoryView()
                       : _chatWithJump(),
             ),
-            if (_sessionDeleted && !_switching)
+            if (!_needLogin && _sessionDeleted && !_switching)
               TextButton(onPressed: _openSession, child: Text(tr.deletedStartNew))
             else if (!_starting && !_needLogin && _err == null)
               _composer(compact, available),
@@ -2677,6 +2690,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   style: TextStyle(
                       color: Wb.text, fontSize: 15, fontWeight: FontWeight.w600)),
             ),
+            if (rest != null)
+              item(Icons.logout, tr.signOut, () {
+                Navigator.pop(context);
+                _signOut();
+              }),
             item(Icons.forum_outlined, tr.chats, () {
               Navigator.pop(context);
               _showSessions();
@@ -3275,6 +3293,114 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         : tr.taskStep((bot.tools.indexOf(current) + 1).toString(), name);
   }
 
+  void _readLoginOptions(Map<String, dynamic> status) {
+    final methods = status['loginMethods'];
+    if (methods is List) {
+      _loginMethods = methods.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    }
+    _loginErr = (status['loginError'] ?? '').toString();
+  }
+
+  void _showLogin({required bool expired, bool renew = false,
+      Map<String, dynamic> status = const {}, bool signedOut = false}) {
+    if (!mounted || _needLogin || _busy) return;
+    _loginTimer?.cancel();
+    _memTimer?.cancel();
+    _memSeq++;
+    _authEpoch++;
+    _composeFocus.unfocus();
+    // Close account-specific sheets before hiding the conversation.
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() {
+      _needLogin = true;
+      _expired = expired;
+      _renewCredentials = renew;
+      _err = null;
+      _pendingReconnect = false;
+      _loginHost = '';
+      _loginMethods = const [];
+      _readLoginOptions(status);
+      _loginLabel = () => signedOut ? tr.signedOutHint : '';
+    });
+  }
+
+  Future<void> _checkExpiry() async {
+    final rest = _rest;
+    final epoch = _authEpoch;
+    if (rest == null || _needLogin) return;
+    try {
+      final status = await rest.accountStatus().timeout(const Duration(seconds: 5));
+      if (!mounted || rest != _rest || epoch != _authEpoch || _switching || _busy) return;
+      if (status['authenticated'] == false) _showLogin(status: status, expired: true);
+    } catch (_) {
+      // Engine downtime, gateway rejections and timeouts do not prove expiry.
+    }
+  }
+
+  void _clearAccountView() {
+    _memTimer?.cancel();
+    _memSeq++;
+    _ownerId = null;
+    _env = {..._env, 'acpSession': null};
+    _activity.restore(null);
+    _sessionCredits = 0;
+    _costs.clear();
+    _contexts.clear();
+    _drafts.clear();
+    _failedDrafts.clear();
+    _inFlight = null;
+    _msgs.clear();
+    _trajectory = false;
+    _sessionDeleted = false;
+    _lastToolCallId = '';
+    _activeUserText = '';
+    _lastTurnInfo = null;
+    _scopeConflict = false;
+    _memEnabled = false;
+    _mem.reset();
+    _recentLearn.clear();
+    _projectId = '';
+    _projectName = '';
+    _projects = const [];
+    _loadDraft(null);
+    _modelId = '';
+    _models = const [];
+    _commands = const [];
+    _configOptions = const [];
+    _cfgValues.clear();
+  }
+
+  Future<void> _signOut() async {
+    final rest = _rest;
+    if (rest == null || !_canChangeSession()) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr.signOutTitle),
+        content: Text(tr.signOutBody),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr.signOut)),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || rest != _rest || !_canChangeSession()) return;
+    setState(() => _switching = true);
+    _authEpoch++;
+    try {
+      final status = await rest.accountLogout().timeout(const Duration(seconds: 12));
+      await _bus.forgetSession();
+      await kvSet('auth.signedIn', '0');
+      if (!mounted) return;
+      _clearAccountView();
+      _showLogin(expired: false, signedOut: true, status: status);
+    } catch (_) {
+      if (mounted) _notice(tr.signOutFailed);
+    } finally {
+      if (mounted) setState(() => _switching = false);
+    }
+  }
+
   static Map<String, String> get _siteNames => {
     'internal': tr.wechatLogin,
     'external': 'Google / GitHub',
@@ -3314,6 +3440,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             label: Text(AppLanguages.names[languages.locale.languageCode]!),
           ),
         ),
+        if (_expired) ...[
+          Semantics(
+            liveRegion: true,
+            child: Text(tr.accountExpired, textAlign: TextAlign.center,
+                style: TextStyle(color: Wb.warn, fontWeight: FontWeight.w600)),
+          ),
+          const SizedBox(height: 12),
+        ],
         Center(child: Icon(Icons.auto_awesome, color: Wb.accent, size: 30)),
         const SizedBox(height: 14),
         Center(
@@ -3360,7 +3494,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             padding: const EdgeInsets.symmetric(vertical: 13),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
-          child: Text(_loginBusy ? tr.openingSignIn : tr.signInHere),
+          child: Text(_loginBusy ? tr.openingSignIn : _expired ? tr.signInAgain : tr.signInHere),
         ),
         const SizedBox(height: 6),
         TextButton(
@@ -3398,14 +3532,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ),
         const SizedBox(height: 8),
         TextButton(
-          onPressed: () {
-            _loginTimer?.cancel();
-            setState(() {
-              _needLogin = false;
-              _loginLabel = () => '';
-            });
-            _boot();
-          },
+          onPressed: _loginBusy || _renewCredentials ? null : () => _checkLoginOnce(manual: true),
           child: Text(tr.signedInReconnect, style: TextStyle(fontSize: 12)),
         ),
       ],
@@ -3421,7 +3548,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /// 1.5.x 用 WebView 内跳转，一直是同一个道理。
   Future<void> _startLogin(String site, {bool external = false}) async {
     final rest = _rest;
-    if (rest == null || _loginBusy) return;
+    if (rest == null || !_needLogin || _loginBusy || _checkingLogin) return;
     _loginTimer?.cancel();
     setState(() {
       _loginSite = site;
@@ -3430,6 +3557,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _loginErr = '';
     });
     try {
+      // A rejected token may still appear authenticated in the engine cache.
+      // Never accept that cached identity as a successful browser sign-in.
+      if (_renewCredentials) {
+        final status = await rest.accountStatus().timeout(const Duration(seconds: 5));
+        if (status['authenticated'] != false) {
+          await rest.accountLogout().timeout(const Duration(seconds: 12));
+        }
+        if (!mounted || !_needLogin) return;
+        _renewCredentials = false;
+      }
       final d = await rest.accountLogin(site).timeout(const Duration(seconds: 15));
       if (!mounted || !_needLogin) return;
       final url = (d['authUrl'] ?? '').toString();
@@ -3461,57 +3598,66 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _checkLoginOnce() async {
+  Future<void> _checkLoginOnce({bool manual = false, bool waiting = false}) async {
     final rest = _rest;
-    if (rest == null) return;
+    if (rest == null || _checkingLogin || _renewCredentials || !_needLogin) return;
+    _checkingLogin = true;
+    final epoch = _authEpoch;
     try {
       final st = await rest.accountStatus().timeout(const Duration(seconds: 5));
-      if (st['authenticated'] == true) {
-        _loginTimer?.cancel();
-        if (!mounted || !_needLogin) return;
+      if (!mounted || !_needLogin || epoch != _authEpoch || rest != _rest) return;
+      if (st['authenticated'] != true) {
         setState(() {
-          _needLogin = false;
-          _loginLabel = () => '';
+          _readLoginOptions(st);
+          if (manual) _loginLabel = () => tr.notSignedInYet;
+          if (waiting) {
+            _loginLabel = () => tr.waitingForSignIn(
+                _loginErr.isEmpty ? '' : '${tr.labelSeparator}$_loginErr');
+          }
         });
-        await _boot();
+        return;
       }
-    } catch (_) {}
+      final account = st['account'];
+      final uid = account is Map ? (account['userId'] ?? '').toString() : '';
+      String? owner;
+      if (_ownerId != null && uid.isNotEmpty) {
+        try {
+          owner = await MemApi.ownerId(uid);
+        } catch (_) {
+          // A missing local identity must not block login or restore old data.
+        }
+      }
+      if (!mounted || !_needLogin || epoch != _authEpoch) return;
+      // Resume drafts and the native session only for the verified same account.
+      if (_ownerId == null || _ownerId != owner || _sessionDeleted) {
+        if (_bus.sessionId != null || (_env['acpSession'] ?? '').toString().isNotEmpty) {
+          await _bus.forgetSession();
+        }
+        if (!mounted) return;
+        _clearAccountView();
+      }
+      _loginTimer?.cancel();
+      _authEpoch++;
+      setState(() {
+        _needLogin = false;
+        _expired = false;
+        _loginLabel = () => '';
+      });
+      await _boot();
+    } catch (e) {
+      if (mounted && _needLogin && manual) {
+        setState(() => _loginLabel = () => tr.signInFailed(_pretty(e)));
+      }
+    } finally {
+      _checkingLogin = false;
+    }
   }
 
   void _pollLogin() {
     _loginTimer?.cancel();
-    var n = 0;
     _loginTimer = Timer.periodic(const Duration(seconds: 3), (t) async {
-      n++;
-      final rest = _rest;
-      if (rest == null) return;
-      try {
-        final st = await rest.accountStatus().timeout(const Duration(seconds: 5));
-        if (!t.isActive || !mounted || !_needLogin) return;
-        if (mounted) {
-          final m = st['loginMethods'];
-          setState(() {
-            if (m is List) _loginMethods = m.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
-            _loginErr = (st['loginError'] ?? '').toString();
-          });
-        }
-        if (st['authenticated'] == true) {
-          t.cancel();
-          if (!mounted || !_needLogin) return;
-          setState(() {
-            _needLogin = false;
-            _loginLabel = () => '';
-          });
-          await _boot();
-          return;
-        }
-        if (mounted && n % 5 == 0) {
-          final detail = (st['loginError'] ?? '').toString();
-          setState(() => _loginLabel = () =>
-              tr.waitingForSignIn(detail.isEmpty ? '' : '${tr.labelSeparator}$detail'));
-        }
-      } catch (_) {}
-      if (t.isActive && n >= 100) {
+      await _checkLoginOnce(waiting: t.tick % 5 == 0);
+      if (t.isActive && t.tick >= 100) {
         t.cancel();
         if (mounted && _needLogin) {
           setState(() => _loginLabel = () => tr.loginTimedOut);

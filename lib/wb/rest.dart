@@ -101,6 +101,18 @@ class WbRest {
     return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
   }
 
+  Future<Map<String, dynamic>> accountLogout() async {
+    final result = await postJson('/api/v1/auth/account/logout');
+    final data = result is Map ? (result['data'] ?? result) : null;
+    if (data is! Map || data['success'] != true) {
+      throw WbRestError(tr.signOutFailed);
+    }
+    // Verify that the engine has actually dropped its cached credentials.
+    final status = await accountStatus();
+    if (status['authenticated'] != false) throw WbRestError(tr.signOutFailed);
+    return status;
+  }
+
   /// method: internal(微信) / external(Google·GitHub) / selfhosted(企业域名) / iOA
   Future<Map<String, dynamic>> accountLogin(String method) async {
     final j = await postJson('/api/v1/auth/account/login', {'method': method});

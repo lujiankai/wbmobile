@@ -4,7 +4,7 @@
 
 **スマホの中の作業を、そのまま AI に頼めます。** WorkBuddy アカウントでログインすると、端末内のファイル整理やコマンド実行、許可した範囲でのアプリ操作ができます。エンジンは Android 端末上で動くため、PC への接続や別途 API キーの設定は不要です。
 
-**[APK をダウンロード](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha80/wb-2.0.0-alpha80-arm64.apk)** · Android 8.0+ · arm64-v8a · [はじめに](#quick-start)
+**[APK をダウンロード](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha81/wb-2.0.0-alpha81-arm64.apk)** · Android 8.0+ · arm64-v8a · [はじめに](#quick-start)
 
 > 例えば「ダウンロードフォルダにある今週の PDF を日付順に並べて、名前が似ているものに印を付けて。まずは一覧を見せて。ファイルは移動しないで」
 
@@ -98,6 +98,10 @@ Android の通知を許可すると、通知欄で進行状況、経過時間、
 バックグラウンドで処理が完了または失敗したときや、許可や回答が必要なときは、通知をタップしてアプリに戻れます。通知にメッセージ本文やツールの引数は表示されません。Android の設定で「バックグラウンド実行と進捗」、「許可と質問」、「タスクの結果」の通知を個別に管理できます。
 
 ## 3. ログイン
+
+実行中のタスクを終了し、必要な下書きを保存してから **☰ → ログアウト** を選んで確定します。未送信の下書きと添付ファイルの選択は消去されます。保存済みの会話と端末のメモリは残ります。
+
+認証の有効期限が切れたら **再ログイン** をタップします。アプリを終了せずに同じアカウントでログインすると、元の会話と下書きに戻れます。別のアカウントに切り替えると前の画面はクリアされます。送信に失敗したメッセージは自動で再送されません。
 
 中国国内向けのアカウントは **「WeChat ログイン」**、海外向けは **「Google / GitHub」**、企業アカウントは **「会社のシングルサインオン」** を選びます。**「iOA」** は Tencent 社内向けです。
 
@@ -282,6 +286,14 @@ Android の通知を許可すると、通知欄で進行状況、経過時間、
 ---
 
 ## 更新履歴
+
+**2.0.0-alpha81** · Android 8.0+ · arm64-v8a · [APK をダウンロード](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha81/wb-2.0.0-alpha81-arm64.apk) · [リリースノート](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha81)
+
+### alpha81 · ログアウトと認証期限切れのお知らせ
+
+認証の有効期限が切れたら **再ログイン** をタップします。アプリを終了せずに同じアカウントでログインすると、元の会話と下書きに戻れます。別のアカウントに切り替えると前の画面はクリアされます。送信に失敗したメッセージは自動で再送されません。
+
+alpha80 をアンインストールせずに上書きインストールできます。
 
 **2.0.0-alpha80** · Android 8.0+ · arm64-v8a · [APK をダウンロード](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha80/wb-2.0.0-alpha80-arm64.apk) · [リリースノート](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha80)
 
