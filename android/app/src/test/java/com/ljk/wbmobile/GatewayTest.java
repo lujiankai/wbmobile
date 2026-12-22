@@ -221,6 +221,35 @@ public class GatewayTest {
         }
     }
 
+    @Test public void wechatMiniProgramLinksAndInternationalLoginHosts() {
+        // 国际版登录页与回调落在 workbuddy.ai
+        assertTrue(Endpoints.loginAllowed("https://www.workbuddy.ai/login?platform=workbuddy&state=x"));
+        assertTrue(Endpoints.loginAllowed("https://workbuddy.ai/login"));
+        // 微信 URL Link 托管页 / 短链（页内再跳 weixin://）
+        assertTrue(Endpoints.loginAllowed("https://wxmpurl.cn/gUghONJlNrq"));
+        assertTrue(Endpoints.loginAllowed("https://wxaurl.cn/gUghONJlNrq"));
+        // 伪造域名不放行
+        for (String bad : new String[]{"https://www.workbuddy.ai.evil.com/login", "https://evilwxmpurl.cn/x",
+                "https://wxmpurl.cn@evil.com/x", "http://wxmpurl.cn/x", "weixin://dl/business/?t=x"}) {
+            assertFalse(bad, Endpoints.loginAllowed(bad));
+        }
+        // weixin:// 是交给系统拉起微信的协议，不当作 WebView 页面
+        assertTrue(Endpoints.wechatScheme("weixin://dl/business/?t=gUghONJlNrq"));
+        assertTrue(Endpoints.wechatScheme("weixin://dl/business/?appid=wx907c65e5e107ddcf&path=subpackages%2Flogin%2Fh5-auth%2Findex&query=user_code=x"));
+        for (String bad : new String[]{"https://weixin.qq.com/", "http://weixin://x",
+                "weixin://user@dl/business/?t=x", "javascript:alert(1)", ""}) {
+            assertFalse(bad, Endpoints.wechatScheme(bad));
+        }
+        // 登录完成提示只落在产品域名，中间跳转（Google/GitHub/微信 URL Link）不算
+        assertTrue(Endpoints.loginLanding("https://www.workbuddy.ai/home?x=1"));
+        assertTrue(Endpoints.loginLanding("https://www.workbuddy.cn/plugin/done"));
+        for (String mid : new String[]{"https://accounts.google.com/o/oauth2/auth",
+                "https://github.com/login/oauth/authorize", "https://wxmpurl.cn/gUghONJlNrq",
+                "https://www.workbuddy.ai/login/?state=x", "https://www.workbuddy.cn/oauth/callback"}) {
+            assertFalse(mid, Endpoints.loginLanding(mid));
+        }
+    }
+
     @Test public void restrictLoginOriginsAndRequireBootstrapKey() {
         assertTrue(Endpoints.loginAllowed("https://www.workbuddy.cn/login?a=b"));
         assertTrue(Endpoints.loginAllowed("https://accounts.feishu.cn/"));

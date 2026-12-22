@@ -17,7 +17,8 @@
     "https://copilot.tencent.com",
     "https://staging-copilot.tencent.com",
     "https://www.codebuddy.ai",
-    "https://staging-codebuddy.tencent.com"
+    "https://staging-codebuddy.tencent.com",
+    "https://www.workbuddy.ai"
   ],
   "authentication": {
     "id": "workbuddy-desktop",
@@ -40,6 +41,8 @@
       ],
       "externalDomain": [
         "www.codebuddy.ai",
+        "www.workbuddy.ai",
+        "workbuddy.ai",
         "staging-codebuddy.tencent.com"
       ],
       "iOADomain": [

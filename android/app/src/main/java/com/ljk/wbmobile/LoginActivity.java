@@ -1,8 +1,10 @@
 package com.ljk.wbmobile;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -16,6 +18,12 @@ import android.webkit.WebViewClient;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 
 /**
  * 内嵌登录页。
@@ -39,6 +47,8 @@ public class LoginActivity extends Activity {
     private TextView tip;
     private ProgressBar bar;
     private boolean reachedDonePage = false;
+    private volatile boolean polling = true;
+    private Thread pollThread;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -112,14 +122,24 @@ public class LoginActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
-                if (!req.isForMainFrame() || Endpoints.loginAllowed(req.getUrl().toString())) return false;
+                final String target = req.getUrl().toString();
+                // 微信小程序授权：登录页 / URL Link 页会导航到 weixin://dl/business/…，
+                // WebView 自己拉不起微信，必须转成系统 Intent 交给微信客户端。
+                if (Endpoints.wechatScheme(target)) {
+                    openWechat(target);
+                    return true;
+                }
+                if (!req.isForMainFrame() || Endpoints.loginAllowed(target)) return false;
                 tip.setText(ui(R.string.login_blocked));
                 return true;
             }
 
             @Override
             public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-                if (req.isForMainFrame() && !Endpoints.loginAllowed(req.getUrl().toString())) {
+                final String target = req.getUrl().toString();
+                // weixin:// 不走网络请求；放行到 shouldOverrideUrlLoading 去拉起微信
+                if (req.isForMainFrame() && Endpoints.wechatScheme(target)) return null;
+                if (req.isForMainFrame() && !Endpoints.loginAllowed(target)) {
                     return new android.webkit.WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
                             null, new java.io.ByteArrayInputStream(new byte[0]));
                 }
@@ -127,13 +147,19 @@ public class LoginActivity extends Activity {
             }
 
             @Override
+            public void onPageStarted(WebView view, String u, android.graphics.Bitmap favicon) {
+                // 兜底：少数 WebView 对 JS 赋值的自定义协议不回调 shouldOverrideUrlLoading
+                if (u != null && Endpoints.wechatScheme(u)) {
+                    view.stopLoading();
+                    openWechat(u);
+                }
+            }
+
+            @Override
             public void onPageFinished(WebView view, String u) {
                 if (u == null) return;
-                // 离开 /login 说明走完了授权流程；不用猜具体落地页
-                boolean leftLogin = u.startsWith("http")
-                        && !u.contains("/login")
-                        && !u.contains("/oauth");
-                if (leftLogin && !reachedDonePage) {
+                // 离开 /login、/oauth 并回到产品域名才算走完授权；Google/GitHub/微信 URL Link 的中间页不算
+                if (Endpoints.loginLanding(u) && !reachedDonePage) {
                     reachedDonePage = true;
                     tip.setText(ui(R.string.login_ok));
                     tip.setTextColor(Color.parseColor("#3fb950"));
@@ -146,6 +172,84 @@ public class LoginActivity extends Activity {
             tip.setTextColor(Color.parseColor("#f85149"));
         } else {
             web.loadUrl(url);
+            startLoginStatusPolling();
+        }
+    }
+
+    /** 浏览器 / 微信小程序授权完成后，由系统拉起微信客户端。 */
+    private void openWechat(String url) {
+        try {
+            Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            it.addCategory(Intent.CATEGORY_BROWSABLE);
+            startActivity(it);
+            tip.setTextColor(Color.parseColor("#8b949e"));
+            tip.setText(ui(R.string.login_open_wechat));
+        } catch (ActivityNotFoundException | SecurityException e) {
+            tip.setTextColor(Color.parseColor("#f85149"));
+            tip.setText(ui(R.string.login_no_wechat));
+        }
+    }
+
+    /**
+     * 登录页打开期间轮询本机账号状态：微信小程序授权后用户切回本应用时，
+     * 引擎已经拿到 token，登录页自动关闭并把结果回传给 Flutter 侧继续连接。
+     */
+    private void startLoginStatusPolling() {
+        if (pollThread != null) return;
+        pollThread = new Thread(() -> {
+            while (polling) {
+                try {
+                    Thread.sleep(1000L);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (!polling) return;
+                Boolean authed = accountAuthenticated();
+                if (authed == null || !authed) continue;
+                runOnUiThread(() -> {
+                    if (polling && !isFinishing()) {
+                        polling = false;
+                        setResult(RESULT_OK);
+                        finish();
+                    }
+                });
+                return;
+            }
+        }, "wb-login-status");
+        pollThread.setDaemon(true);
+        pollThread.start();
+    }
+
+    /** 读本机网关的账号状态；网关未启动或请求异常返回 null（下次再试）。 */
+    private Boolean accountAuthenticated() {
+        try {
+            int port = LocalServer.currentPort();
+            if (port <= 0) return null;
+            String key = LocalServer.keys().app;
+            HttpURLConnection c = (HttpURLConnection) new URL(
+                    "http://127.0.0.1:" + port + "/api/v1/auth/account/status")
+                    .openConnection(java.net.Proxy.NO_PROXY);
+            try {
+                c.setConnectTimeout(1200);
+                c.setReadTimeout(1800);
+                c.setRequestMethod("GET");
+                c.setRequestProperty("x-wb-token", key);
+                if (c.getResponseCode() != 200) return null;
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                try (InputStream in = c.getInputStream()) {
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = in.read(buf)) > 0 && bos.size() < 65536) bos.write(buf, 0, n);
+                }
+                org.json.JSONObject j = new org.json.JSONObject(
+                        new String(bos.toByteArray(), StandardCharsets.UTF_8));
+                org.json.JSONObject d = j.optJSONObject("data");
+                return (d == null ? j : d).optBoolean("authenticated", false);
+            } finally {
+                c.disconnect();
+            }
+        } catch (Throwable notReady) {
+            return null;
         }
     }
 
@@ -160,6 +264,11 @@ public class LoginActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        polling = false;
+        if (pollThread != null) {
+            pollThread.interrupt();
+            pollThread = null;
+        }
         if (web != null) {
             web.setWebViewClient(null);
             web.destroy();

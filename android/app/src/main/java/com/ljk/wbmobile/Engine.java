@@ -18,7 +18,8 @@ import java.security.SecureRandom;
 
 /* loaded from: classes.dex */
 final class Engine {
-    private static final String ENGINE_VER = "2";
+    // v3：随包补充 product.external.json（国际版登录域名），旧装机也需要重新解包一次
+    private static final String ENGINE_VER = "3";
     static final int PORT = 8891;
     private static final String TAG = "WbEngine";
     private static volatile String lastError;

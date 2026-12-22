@@ -17,6 +17,8 @@
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.termux" />
+        <!-- 登录页微信小程序授权：需要能识别并拉起微信客户端 -->
+        <package android:name="com.tencent.mm" />
         <!-- Flutter 的 ProcessTextPlugin 需要 -->
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />

@@ -65,4 +65,6 @@
     <string name="auth_failed">授权失败</string>
     <string name="auth_state_error">state 校验失败，请重新点一次授权</string>
     <string name="auth_code_missing">没有拿到授权码（code 为空）</string>
+    <string name="login_open_wechat">已调起微信，请在小程序里完成授权</string>
+    <string name="login_no_wechat">未安装微信，无法完成微信授权登录</string>
 </resources>

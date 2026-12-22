@@ -65,4 +65,6 @@
     <string name="auth_failed">認可に失敗しました</string>
     <string name="auth_state_error">リクエストを確認できません。もう一度認可してください。</string>
     <string name="auth_code_missing">認可コードがありません。</string>
+    <string name="login_open_wechat">WeChat を開いています。ミニプログラムで承認してください</string>
+    <string name="login_no_wechat">WeChat がインストールされていないため、WeChat ログインを完了できません</string>
 </resources>
