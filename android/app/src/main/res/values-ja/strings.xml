@@ -33,7 +33,7 @@
     <string name="file_open_failed">ファイルを開けません</string>
     <string name="file_too_large">ファイルが 25 MB を超えています</string>
     <string name="press_again">もう一度押すと終了します</string>
-    <string name="login_prompt">ログイン後にここに戻ると自動で接続されます。</string>
+    <string name="login_prompt">下の画面でログインしてください。反応しない場合はブラウザで続行できます。</string>
     <string name="login_close">閉じる</string>
     <string name="login_blocked">信頼できないログイン URL をブロックしました</string>
     <string name="login_bad">ログインリンクが無効か、信頼できないドメインです。戻ってやり直してください。</string>
@@ -64,6 +64,14 @@
     <string name="auth_failed">認可に失敗しました</string>
     <string name="auth_state_error">リクエストを確認できません。もう一度認可してください。</string>
     <string name="auth_code_missing">認可コードがありません。</string>
-    <string name="login_open_wechat">WeChat を開いています。ミニプログラムで承認してください</string>
-    <string name="login_no_wechat">WeChat を開けません。インストール状況を確認するか、この画面を閉じてブラウザで開いてください。</string>
+    <string name="login_open_wechat">WeChat を開いています…</string>
+    <string name="login_no_wechat">WeChat のインストール状況とアプリの起動権限を確認してください。</string>
+    <string name="login_browser_continue">ブラウザで続ける</string>
+    <string name="login_wechat_retry">WeChat を再度開く</string>
+    <string name="login_wechat_retry_hint">リンクを受信しました。WeChat が開かない場合は再試行するか、ブラウザで続けてください。</string>
+    <string name="login_link_expired">ページの WeChat ログインをもう一度タップして、新しいリンクを取得してください。</string>
+    <string name="login_returned">アカウントの確認を待っています。認証が済んでいない場合は再試行できます。</string>
+    <string name="login_browser_wait">ブラウザで認証を完了してからここに戻ってください。</string>
+    <string name="login_browser_failed">ブラウザを開けません。既定のブラウザ設定を確認してください。</string>
+    <string name="login_page_failed">読み込みに失敗しました。接続を確認するかブラウザで続けてください。</string>
 </resources>

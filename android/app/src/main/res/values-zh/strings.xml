@@ -33,7 +33,7 @@
     <string name="file_open_failed">无法打开文件</string>
     <string name="file_too_large">文件超过 25 MB</string>
     <string name="press_again">再按一次退出</string>
-    <string name="login_prompt">登录完成后回到这里，会自动继续连接</string>
+    <string name="login_prompt">请在下方登录。点击无反应时，可用浏览器继续本次授权。</string>
     <string name="login_close">关闭</string>
     <string name="login_blocked">已阻止不受信任的登录地址</string>
     <string name="login_bad">登录链接无效或域名不受信任，请返回重试</string>
@@ -64,6 +64,14 @@
     <string name="auth_failed">授权失败</string>
     <string name="auth_state_error">state 校验失败，请重新点一次授权</string>
     <string name="auth_code_missing">没有拿到授权码（code 为空）</string>
-    <string name="login_open_wechat">已调起微信，请在小程序里完成授权</string>
-    <string name="login_no_wechat">无法打开微信。请检查微信是否已安装，或关闭此页后改用系统浏览器。</string>
+    <string name="login_open_wechat">正在请求打开微信…</string>
+    <string name="login_no_wechat">无法打开微信，请检查微信是否已安装、系统是否允许应用跳转。</string>
+    <string name="login_browser_continue">用浏览器继续</string>
+    <string name="login_wechat_retry">重新打开微信</string>
+    <string name="login_wechat_retry_hint">已收到授权链接。微信没打开？点「重新打开微信」，或用浏览器继续。</string>
+    <string name="login_link_expired">请在网页上重新点击微信登录，获取新的授权链接。</string>
+    <string name="login_returned">正在等待账号确认。若未完成授权，可以重试。</string>
+    <string name="login_browser_wait">请在浏览器中完成授权，然后返回。</string>
+    <string name="login_browser_failed">无法打开浏览器，请检查默认浏览器设置。</string>
+    <string name="login_page_failed">页面加载失败，请检查网络或用浏览器继续。</string>
 </resources>

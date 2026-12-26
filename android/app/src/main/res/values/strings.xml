@@ -34,7 +34,7 @@
     <string name="file_open_failed">Couldn’t open the file</string>
     <string name="file_too_large">File exceeds 25 MB</string>
     <string name="press_again">Press again to exit</string>
-    <string name="login_prompt">Return here after signing in to connect automatically.</string>
+    <string name="login_prompt">Sign in below. If the page does not respond, continue in your browser.</string>
     <string name="login_close">Close</string>
     <string name="login_blocked">Blocked an untrusted sign-in URL</string>
     <string name="login_bad">Invalid sign-in link or untrusted domain. Go back and try again.</string>
@@ -65,6 +65,14 @@
     <string name="auth_failed">Authorization failed</string>
     <string name="auth_state_error">Couldn’t verify this request. Start authorization again.</string>
     <string name="auth_code_missing">No authorization code was received.</string>
-    <string name="login_open_wechat">Opening WeChat for sign-in…</string>
-    <string name="login_no_wechat">Cannot open WeChat. Check that it is installed or close this page and use your browser.</string>
+    <string name="login_open_wechat">Requesting WeChat…</string>
+    <string name="login_no_wechat">Cannot open WeChat. Check installation and app launch permissions.</string>
+    <string name="login_browser_continue">Continue in browser</string>
+    <string name="login_wechat_retry">Retry WeChat</string>
+    <string name="login_wechat_retry_hint">Link received. If WeChat did not open, retry or use your browser.</string>
+    <string name="login_link_expired">Tap WeChat sign-in on the page again to get a fresh link.</string>
+    <string name="login_returned">Waiting for account confirmation. Retry if needed.</string>
+    <string name="login_browser_wait">Finish signing in in your browser, then return here.</string>
+    <string name="login_browser_failed">Cannot open the browser. Check your default browser settings.</string>
+    <string name="login_page_failed">Page failed to load. Check your connection or continue in your browser.</string>
 </resources>

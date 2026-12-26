@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.webkit.WebResourceError;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -49,8 +51,16 @@ public class LoginActivity extends Activity {
     static final int TIMEOUT = RESULT_FIRST_USER;
     static final int FAILED = RESULT_FIRST_USER + 1;
     static final int OFFLINE = RESULT_FIRST_USER + 2;
-    private String sourcePage;
-    private boolean openingWechat;
+    private final WechatHandoff handoff = new WechatHandoff();
+    private TextView retryWechat;
+    private boolean leftForAuth;
+    private boolean inForeground;
+    private final Runnable checkWechat = () -> {
+        if (inForeground && !isFinishing() && handoff.timeout(SystemClock.elapsedRealtime())) {
+            showTip(R.string.login_wechat_retry_hint, true);
+            retryWechat.setEnabled(true);
+        }
+    };
     private volatile boolean polling = true;
     private Thread pollThread;
 
@@ -84,6 +94,19 @@ public class LoginActivity extends Activity {
         close.setOnClickListener(v -> finish());
         head.addView(close);
         root.addView(head);
+        tip.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        actions.setPadding(dp(8), 0, dp(8), 0);
+        TextView browser = action(R.string.login_browser_continue);
+        browser.setOnClickListener(v -> continueInBrowser(url));
+        actions.addView(browser);
+        retryWechat = action(R.string.login_wechat_retry);
+        retryWechat.setOnClickListener(v -> launchWechat(handoff.retry(SystemClock.elapsedRealtime())));
+        retryWechat.setVisibility(View.GONE);
+        actions.addView(retryWechat);
+        if (Endpoints.loginAllowed(url)) root.addView(actions);
 
         // ---- 进度条
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -130,7 +153,7 @@ public class LoginActivity extends Activity {
                 // 微信小程序授权：登录页 / URL Link 页会导航到 weixin://dl/business/…，
                 // WebView 自己拉不起微信，必须转成系统 Intent 交给微信客户端。
                 if ("weixin".equalsIgnoreCase(req.getUrl().getScheme())) {
-                    openWechat(target, req.isForMainFrame());
+                    handleWechat(target, req.isForMainFrame());
                     return true;
                 }
                 if (!req.isForMainFrame() || Endpoints.loginAllowed(target)) return false;
@@ -154,10 +177,23 @@ public class LoginActivity extends Activity {
             public void onPageStarted(WebView view, String u, android.graphics.Bitmap favicon) {
                 if (u != null && "weixin".equalsIgnoreCase(Uri.parse(u).getScheme())) {
                     view.stopLoading();
-                    openWechat(u, true);
+                    handleWechat(u, true);
                     return;
                 }
-                sourcePage = Endpoints.loginAllowed(u) ? u : null;
+                handoff.navigate(u);
+                retryWechat.setVisibility(View.GONE);
+                tip.removeCallbacks(checkWechat);
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError error) {
+                if (!req.isForMainFrame()) return;
+                // Some WebView builds report the custom scheme here without a navigation callback.
+                if ("weixin".equalsIgnoreCase(req.getUrl().getScheme())) {
+                    handleWechat(req.getUrl().toString(), true);
+                } else if (error.getErrorCode() != ERROR_UNSUPPORTED_SCHEME) {
+                    showTip(R.string.login_page_failed, true);
+                }
             }
         });
 
@@ -165,38 +201,97 @@ public class LoginActivity extends Activity {
             tip.setText(ui(R.string.login_bad));
             tip.setTextColor(Color.parseColor("#f85149"));
         } else {
-            sourcePage = url;
+            handoff.navigate(url);
             web.loadUrl(url);
             startLoginStatusPolling();
         }
     }
 
+    private TextView action(int label) {
+        TextView button = new TextView(this);
+        button.setText(ui(label));
+        button.setTextColor(Color.parseColor("#58a6ff"));
+        button.setTextSize(13);
+        button.setGravity(Gravity.CENTER);
+        button.setPadding(dp(12), dp(6), dp(12), dp(6));
+        button.setMinHeight(dp(48));
+        button.setFocusable(true);
+        return button;
+    }
+
+    private void showTip(int message, boolean warning) {
+        tip.setTextColor(Color.parseColor(warning ? "#ffad66" : "#c9d1d9"));
+        tip.setText(ui(message));
+    }
+
+    @Override
+    protected void onPause() {
+        inForeground = false;
+        tip.removeCallbacks(checkWechat);
+        handoff.stopWaiting();
+        super.onPause();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
-        if (openingWechat) {
-            openingWechat = false;
-            tip.setText(ui(R.string.login_prompt));
+        inForeground = true;
+        retryWechat.setEnabled(true);
+        if (leftForAuth) {
+            leftForAuth = false;
+            showTip(R.string.login_returned, false);
         }
     }
 
-    private void openWechat(String url, boolean mainFrame) {
-        if (openingWechat || isFinishing()) return;
-        if (!Endpoints.allowWechatLaunch(sourcePage, url, mainFrame)) {
-            if (mainFrame) tip.setText(ui(R.string.login_blocked));
+    private void handleWechat(String url, boolean mainFrame) {
+        if (!mainFrame || isFinishing()) return;
+        launchWechat(handoff.accept(url, true, SystemClock.elapsedRealtime()));
+    }
+
+    private void launchWechat(WechatHandoff.Decision decision) {
+        if (isFinishing() || decision == WechatHandoff.Decision.DUPLICATE) return;
+        if (decision == WechatHandoff.Decision.BLOCKED) {
+            showTip(R.string.login_blocked, true);
             return;
         }
+        if (decision == WechatHandoff.Decision.EXPIRED) {
+            retryWechat.setVisibility(View.GONE);
+            showTip(R.string.login_link_expired, true);
+            return;
+        }
+        retryWechat.setVisibility(View.VISIBLE);
+        if (!inForeground) {
+            handoff.stopWaiting();
+            return;
+        }
+        tip.removeCallbacks(checkWechat);
         try {
-            Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(handoff.target()));
             it.setPackage("com.tencent.mm");
             it.addCategory(Intent.CATEGORY_BROWSABLE);
             startActivity(it);
-            openingWechat = true;
-            tip.setTextColor(Color.parseColor("#8b949e"));
-            tip.setText(ui(R.string.login_open_wechat));
+            leftForAuth = true;
+            retryWechat.setEnabled(false);
+            showTip(R.string.login_open_wechat, false);
+            tip.postDelayed(checkWechat, WechatHandoff.RETRY_MS);
         } catch (ActivityNotFoundException | SecurityException e) {
-            tip.setTextColor(Color.parseColor("#f85149"));
-            tip.setText(ui(R.string.login_no_wechat));
+            handoff.stopWaiting();
+            retryWechat.setEnabled(true);
+            showTip(R.string.login_no_wechat, true);
+        }
+    }
+
+    // Use only the original, already validated engine URL. Never start a second accountLogin.
+    private void continueInBrowser(String url) {
+        if (!inForeground || isFinishing() || !Endpoints.loginAllowed(url)) return;
+        try {
+            Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            it.addCategory(Intent.CATEGORY_BROWSABLE);
+            startActivity(it);
+            leftForAuth = true;
+            showTip(R.string.login_browser_wait, false);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            showTip(R.string.login_browser_failed, true);
         }
     }
 
@@ -278,6 +373,8 @@ public class LoginActivity extends Activity {
     @Override
     protected void onDestroy() {
         polling = false;
+        tip.removeCallbacks(checkWechat);
+        handoff.navigate(null);
         if (pollThread != null) {
             pollThread.interrupt();
             pollThread = null;

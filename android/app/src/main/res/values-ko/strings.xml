@@ -33,7 +33,7 @@
     <string name="file_open_failed">파일을 열 수 없습니다</string>
     <string name="file_too_large">파일이 25MB를 초과합니다</string>
     <string name="press_again">한 번 더 누르면 종료됩니다</string>
-    <string name="login_prompt">로그인 후 여기로 돌아오면 자동으로 연결됩니다.</string>
+    <string name="login_prompt">아래에서 로그인하세요. 반응이 없으면 브라우저에서 계속하세요.</string>
     <string name="login_close">닫기</string>
     <string name="login_blocked">신뢰할 수 없는 로그인 주소를 차단했습니다</string>
     <string name="login_bad">로그인 링크가 잘못되었거나 신뢰할 수 없는 도메인입니다. 돌아가서 다시 시도하세요.</string>
@@ -64,6 +64,14 @@
     <string name="auth_failed">승인 실패</string>
     <string name="auth_state_error">요청을 확인할 수 없습니다. 승인을 다시 시작하세요.</string>
     <string name="auth_code_missing">승인 코드를 받지 못했습니다.</string>
-    <string name="login_open_wechat">WeChat을 열었습니다. 미니프로그램에서 승인하세요</string>
-    <string name="login_no_wechat">WeChat을 열 수 없습니다. 설치 여부를 확인하거나 이 화면을 닫고 브라우저를 이용하세요.</string>
+    <string name="login_open_wechat">WeChat 실행을 요청하는 중…</string>
+    <string name="login_no_wechat">WeChat 설치 여부와 앱 실행 권한을 확인하세요.</string>
+    <string name="login_browser_continue">브라우저로 계속</string>
+    <string name="login_wechat_retry">WeChat 다시 열기</string>
+    <string name="login_wechat_retry_hint">링크를 받았습니다. WeChat이 열리지 않으면 다시 시도하거나 브라우저를 사용하세요.</string>
+    <string name="login_link_expired">페이지에서 WeChat 로그인을 다시 눌러 새 링크를 받으세요.</string>
+    <string name="login_returned">계정 확인을 기다리는 중입니다. 인증을 마치지 않았다면 다시 시도하세요.</string>
+    <string name="login_browser_wait">브라우저에서 인증을 마치고 돌아오세요.</string>
+    <string name="login_browser_failed">브라우저를 열 수 없습니다. 기본 브라우저 설정을 확인하세요.</string>
+    <string name="login_page_failed">페이지를 불러오지 못했습니다. 네트워크를 확인하거나 브라우저로 계속하세요.</string>
 </resources>
