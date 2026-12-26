@@ -895,5 +895,13 @@
   "promptPresetLimit": "プリセット数の上限に達しました",
   "promptCopyDefault": "デフォルトをコピーして編集",
   "promptDefaultCopyName": "デフォルト動作のコピー",
-  "promptScopeNote": "端末全体に適用：同じエンジンの全メインセッションと /v1 互換セッションがこのプロンプトとプリセットを共有します（アカウント別・セッション別の分離はできません）。ツール権限はアプリが強制し、プロンプト変更で権限は増えません。"
+  "promptScopeNote": "端末全体に適用：同じエンジンの全メインセッションと /v1 互換セッションがこのプロンプトとプリセットを共有します（アカウント別・セッション別の分離はできません）。ツール権限はアプリが強制し、プロンプト変更で権限は増えません。",
+  "updateTitle": "新しいバージョン {versionName} があります",
+  "@updateTitle": {"placeholders": {"versionName": {"type": "String"}}},
+  "updateNotes": "更新内容",
+  "updateNoNotes": "更新内容はありません。",
+  "updateHint": "ブラウザで APK をダウンロードします。ダウンロード後に現在のバージョンへ上書きインストールしてください。",
+  "updateNow": "今すぐ更新",
+  "updateSkip": "このバージョンをスキップ",
+  "updateLater": "あとで"
 }

@@ -895,5 +895,13 @@
   "promptPresetLimit": "预设数量已达上限",
   "promptCopyDefault": "复制默认内容后编辑",
   "promptDefaultCopyName": "默认行为副本",
-  "promptScopeNote": "本机全局生效：同一引擎的所有主会话以及 /v1 兼容接口会话共用此提示词与预设，无法按账号或单会话隔离。工具权限仍由应用强制执行，修改提示词不会获得新权限。"
+  "promptScopeNote": "本机全局生效：同一引擎的所有主会话以及 /v1 兼容接口会话共用此提示词与预设，无法按账号或单会话隔离。工具权限仍由应用强制执行，修改提示词不会获得新权限。",
+  "updateTitle": "发现新版本 {versionName}",
+  "@updateTitle": {"placeholders": {"versionName": {"type": "String"}}},
+  "updateNotes": "更新内容",
+  "updateNoNotes": "暂无更新说明。",
+  "updateHint": "将打开浏览器下载 APK，下载完成后手动安装覆盖旧版本。",
+  "updateNow": "立即更新",
+  "updateSkip": "跳过这个版本",
+  "updateLater": "稍后"
 }

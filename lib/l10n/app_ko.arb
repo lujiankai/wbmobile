@@ -895,5 +895,13 @@
   "promptPresetLimit": "프리셋 수 상한에 도달했습니다",
   "promptCopyDefault": "기본 내용 복사 후 편집",
   "promptDefaultCopyName": "기본 동작 사본",
-  "promptScopeNote": "앱 전체 적용: 같은 엔진의 모든 메인 세션과 /v1 호환 세션이 이 프롬프트와 프리셋을 공유하며 계정별·세션별로 분리할 수 없습니다. 도구 권한은 앱이 강제하며 프롬프트 수정으로 권한이 늘지 않습니다."
+  "promptScopeNote": "앱 전체 적용: 같은 엔진의 모든 메인 세션과 /v1 호환 세션이 이 프롬프트와 프리셋을 공유하며 계정별·세션별로 분리할 수 없습니다. 도구 권한은 앱이 강제하며 프롬프트 수정으로 권한이 늘지 않습니다.",
+  "updateTitle": "새 버전 {versionName} 사용 가능",
+  "@updateTitle": {"placeholders": {"versionName": {"type": "String"}}},
+  "updateNotes": "업데이트 내용",
+  "updateNoNotes": "업데이트 내용이 없습니다.",
+  "updateHint": "브라우저에서 APK를 다운로드합니다. 다운로드가 끝나면 현재 버전 위에 설치하세요.",
+  "updateNow": "지금 업데이트",
+  "updateSkip": "이 버전 건너뛰기",
+  "updateLater": "나중에"
 }

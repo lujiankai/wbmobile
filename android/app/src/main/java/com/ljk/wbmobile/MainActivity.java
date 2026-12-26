@@ -528,6 +528,40 @@ public class MainActivity extends FlutterActivity {
                 }
                 return;
             }
+            case "checkUpdate": {
+                final String lang = call.argument("lang");
+                new Thread(() -> {
+                    String out;
+                    try {
+                        android.content.pm.PackageInfo pi = getPackageManager()
+                                .getPackageInfo(getPackageName(), 0);
+                        long code = Build.VERSION.SDK_INT >= 28
+                                ? pi.getLongVersionCode() : pi.versionCode;
+                        int current = (int) Math.max(0, Math.min(Integer.MAX_VALUE, code));
+                        out = UpdateChecker.fetch(current, lang == null ? "" : lang).toString();
+                    } catch (Throwable th) {
+                        out = UpdateChecker.noUpdate().toString();
+                    }
+                    final String res = out;
+                    runOnUiThread(() -> result.success(res));
+                }, "wb-update-check").start();
+                return;
+            }
+            case "openUpdateUrl": {
+                final String url = call.argument("url");
+                if (!UpdateChecker.trustedUpdateUrl(url)) {
+                    result.error("UPDATE_URL", "untrusted update url", null);
+                    return;
+                }
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                            .addCategory(Intent.CATEGORY_BROWSABLE));
+                    result.success(true);
+                } catch (Throwable th) {
+                    result.error("OPEN_FAIL", String.valueOf(th), null);
+                }
+                return;
+            }
             case "openUrl": {
                 final String url = call.argument("url");
                 if (!Endpoints.loginAllowed(url)) {

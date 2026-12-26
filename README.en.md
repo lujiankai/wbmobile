@@ -322,7 +322,7 @@ Open **☰ → Engine → Runtime** to check the active access method, engine st
 
 ### alpha84 · Custom system prompt and task plan confirmation
 
-Adds **System prompt** (Chat tools → System prompt) with Default, Append and Replace modes, preset management, token estimates and an effective-prompt preview. Tasks that need tools first show a short plan and ask you to proceed, adjust, delegate or skip; until you decide, the app blocks other tools. Runtime details in the panel and in the prompt refresh together, and the displayed privilege channel matches the identity used for commands. Installs over alpha83 or earlier without uninstalling.
+Adds **System prompt** (Chat tools → System prompt) with Default, Append and Replace modes, preset management, token estimates and an effective-prompt preview. Tasks that need tools first show a short plan and ask you to proceed, adjust, delegate or skip; until you decide, the app blocks other tools. Runtime details in the panel and in the prompt refresh together, and the displayed privilege channel matches the identity used for commands. On launch the app checks GitHub Releases for a newer build and shows the release notes with Update now, Skip this version or Later. Installs over alpha83 or earlier without uninstalling.
 
 **2.0.0-alpha83** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha83/wb-2.0.0-alpha83-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha83)
 

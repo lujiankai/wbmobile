@@ -24,6 +24,7 @@ import 'wb/questions.dart';
 import 'wb/rest.dart';
 import 'wb/sheets.dart';
 import 'wb/theme.dart';
+import 'wb/update_ui.dart';
 import 'wb/workbuddy_drawer.dart';
 
 /// WorkBuddy 2.0 —— 对话 / 轨迹 双视图 + 运行岛 + 工具折叠。
@@ -479,6 +480,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _scroll.addListener(_onScroll);
     _input.addListener(_onInputChanged);
     _boot();
+    // 打开应用时检查新版本；有提示时展示更新内容，可更新 / 跳过此版本 / 稍后。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(checkAndPromptUpdate(context));
+    });
   }
 
   @override

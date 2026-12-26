@@ -2045,5 +2045,13 @@
   "promptPresetLimit": "Preset limit reached",
   "promptCopyDefault": "Copy default & edit",
   "promptDefaultCopyName": "Default behavior copy",
-  "promptScopeNote": "Applies app-wide: all main chats and /v1-compatible sessions share this prompt and presets; it cannot be isolated per account or per session. Tool permissions are still enforced by the app; editing the prompt grants no new access."
+  "promptScopeNote": "Applies app-wide: all main chats and /v1-compatible sessions share this prompt and presets; it cannot be isolated per account or per session. Tool permissions are still enforced by the app; editing the prompt grants no new access.",
+  "updateTitle": "New version {versionName} is available",
+  "@updateTitle": {"placeholders": {"versionName": {"type": "String"}}},
+  "updateNotes": "What's new",
+  "updateNoNotes": "No release notes provided.",
+  "updateHint": "This opens your browser to download the APK. Install it over the current version when the download finishes.",
+  "updateNow": "Update now",
+  "updateSkip": "Skip this version",
+  "updateLater": "Later"
 }
