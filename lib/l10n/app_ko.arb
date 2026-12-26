@@ -121,6 +121,8 @@
   "images": "이미지",
   "reasoning": "추론",
   "switchFailed": "전환 실패 · {p1}",
+  "drawerChatTools": "채팅 도구",
+  "drawerDevices": "기기 및 연결",
   "menu": "메뉴",
   "chat": "채팅",
   "timeline": "활동",

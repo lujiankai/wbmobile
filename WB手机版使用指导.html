@@ -152,7 +152,7 @@
     <p class="eyebrow">WorkBuddy 手机版</p>
     <h1>完整使用指导</h1>
     <p class="sub">把 WorkBuddy 装进手机之后，从登录、对话到扩展能力（技能、记忆、无线调试、虚拟屏、飞书连接器），这一份文档讲清楚每一步怎么走。</p>
-    <span class="ver">WB 手机版 2.0.0-alpha81</span>
+    <span class="ver">WB 手机版 2.0.0-alpha83</span>
   </div>
 </header>
 
@@ -162,7 +162,7 @@
 <p>发消息　输入时，附件和记忆会收进小按钮。点附件可查看或删除，点上下文百分比可查看用量、压缩上下文或新建会话。任务运行时，顶部显示当前动作和耗时。连续 30 秒没有新进展时会显示等待时长。</p>
 <p>处理回复　点气泡里的 ⋯ 复制、选择文字、分享、重新编辑或保存记忆。编辑只把文字放回输入框，有草稿时先询问是否追加。代码块有独立复制按钮。打开网页前可以核对域名，也可以只复制地址。</p>
 <p>核对记忆　选好「再次引用」再改标点，仍会核对所选版本。任务结束后点回复下方的记忆图标，查看自动追加、再次引用、工具搜索与读取、未重复追加、预计 token 和待确认数量。已变更的记忆不会用新内容替换旧记录。</p>
-<p>找回会话　在「会话」里按标题搜索、置顶或查看最近时间与草稿标记。草稿仍只在本次运行期间保留。侧栏「本机会话记录」可回看当前会话已记录的积分与记忆。仅统计本机收到的数据，旧版没有轮次标识的记录可能不完整。</p></section>
+<p>找回会话　在「会话」里按标题搜索、置顶或查看最近时间与草稿标记。草稿仍只在本次运行期间保留。侧栏「对话工具」中的「本机会话记录」可回看当前会话已记录的积分与记忆。仅统计本机收到的数据，旧版没有轮次标识的记录可能不完整。</p></section>
 
 <nav class="toc">
   <h2>目录</h2>
@@ -242,7 +242,7 @@
 
   <div class="box info">
     <span class="t">引擎在后台常驻</span>
-    应用通过 Android 前台服务维持本机引擎运行。系统可能限制后台进程。如果返回后提示「连不上引擎」，可到 ☰ → <a href="#s13">运行环境</a> 点「重启引擎」。
+    应用通过 Android 前台服务维持本机引擎运行。系统可能限制后台进程。如果返回后提示「连不上引擎」，可到 ☰ → 引擎 → <a href="#s13">运行环境</a> 点「重启引擎」。
   </div>
 </section>
 
@@ -268,9 +268,9 @@
 
   <h3>顶栏</h3>
   <ul>
-    <li><strong>☰</strong> —— 打开侧边栏，13 个功能都在里面</li>
+    <li><strong>☰</strong> 打开侧边栏，点分组名称可以展开或收起</li>
     <li><strong>对话 / 轨迹</strong> —— 切换两种视图，详见 <a href="#s6">第 6 节</a></li>
-    <li><strong>右上角带加号的对话图标</strong> 用来新建对话。需要重连时，点 ☰ →「重连引擎」。</li>
+    <li><strong>右上角带加号的对话图标</strong> 用来新建对话。需要重连时，点 ☰ → 引擎 → 重连引擎。</li>
   </ul>
 
   <h3>运行岛</h3>
@@ -359,7 +359,7 @@
 
   <h3>斜杠命令</h3>
   <p>输入框直接打 <code>/</code> 加命令名，和普通消息一样发送。命令由引擎解释，可能有内置命令（如 <code>/compact</code>）和你装的技能命令。</p>
-  <p>不想记命令名，就用侧边栏的 <strong>「可用命令」</strong>，点一下直接发给引擎。</p>
+  <p>打开 <strong>☰ → 对话工具 → 可用命令</strong>，点选命令后会立即执行。</p>
 
   <h3>AI 反问你</h3>
   <p>看到 <strong>「需要你回答」</strong> 时，每道题都有独立的输入框，支持换行。</p>
@@ -458,22 +458,43 @@
 <section id="s7" class="anchor">
   <h2 class="sec"><span class="num">7</span>侧边栏菜单逐项详解</h2>
 
-  <p>点左上角 ☰ 打开。菜单从上到下：</p>
+  <p>点左上角 ☰，顶部可直接打开以下功能。</p>
 
   <ul class="menu">
-    <li><span class="mk">会话</span><span class="md">列出本机历史会话，可切换、删除。删除当前会话会自动开一个干净的</span></li>
+    <li><span class="mk">新建对话</span><span class="md">开一个空白对话</span></li>
+    <li><span class="mk">会话</span><span class="md">按标题搜索或切换历史会话，也可置顶或删除会话</span></li>
     <li><span class="mk">技能</span><span class="md">管理本机技能与插件市场</span></li>
     <li><span class="mk">记忆</span><span class="md">智能记忆中心：管理记忆、确认候选、导入旧文件</span></li>
-    <li><span class="mk">无线调试</span><span class="md">通过无线 ADB 与本机配对并连接</span></li>
-    <li><span class="mk">连接器</span><span class="md">接入飞书，让 AI 直接读写飞书</span></li>
-    <li><span class="mk">虚拟屏</span><span class="md">在手机上开一块虚拟屏幕并在里面操作应用</span></li>
+  </ul>
+
+  <p>点分组名称可展开或收起，打开另一组时会自动收起上一组。</p>
+
+  <h3>对话工具</h3>
+  <ul class="menu">
     <li><span class="mk">可用命令</span><span class="md">列出引擎支持的全部命令与技能，点一下直接执行</span></li>
     <li><span class="mk">压缩上下文</span><span class="md">让引擎归纳较早的对话，释放部分上下文空间</span></li>
+    <li><span class="mk">本机会话记录</span><span class="md">查看当前会话已记录的积分消耗和记忆引用</span></li>
+  </ul>
+
+  <h3>设备与连接</h3>
+  <ul class="menu">
+    <li><span class="mk">无线调试</span><span class="md">通过无线 ADB 与本机配对并连接</span></li>
+    <li><span class="mk">虚拟屏</span><span class="md">在手机上开一块虚拟屏幕并在里面操作应用</span></li>
+    <li><span class="mk">连接器</span><span class="md">接入飞书，让 AI 直接读写飞书</span></li>
+  </ul>
+
+  <h3>引擎</h3>
+  <ul class="menu">
+    <li><span class="mk">运行环境</span><span class="md">特权通道、引擎状态、Shizuku、系统权限</span></li>
+    <li><span class="mk">重连引擎</span><span class="md">重新连接引擎进程</span></li>
+  </ul>
+
+  <h3>分组下方的入口</h3>
+  <ul class="menu">
     <li><span class="mk">用量统计</span><span class="md">积分消耗统计（面板标题为「积分用量」）</span></li>
     <li><span class="mk">外观</span><span class="md">主题色与明暗模式</span></li>
-    <li><span class="mk">运行环境</span><span class="md">特权通道、引擎状态、Shizuku、系统权限</span></li>
-    <li><span class="mk">新建对话</span><span class="md">开一个空白对话</span></li>
-    <li><span class="mk">重连引擎</span><span class="md">重新连接引擎进程</span></li>
+    <li><span class="mk">语言</span><span class="md">切换简体中文、英文、日文、韩文或跟随系统</span></li>
+    <li><span class="mk">退出登录</span><span class="md">在侧栏底部点按并确认，退出前请先保存未发送的草稿</span></li>
   </ul>
 
   <h3>压缩上下文</h3>
@@ -746,7 +767,7 @@
     <div class="n">5</div>
     <div class="body">
       <h4>在 App 里填上并授权</h4>
-      <p>侧边栏「连接器」→ 展开「飞书自建应用」→ 填 App ID 和 App Secret → 点<strong>「用飞书账号授权」</strong>（在「本人授权」块里，会自动先保存凭证）。</p>
+      <p>☰ → 设备与连接 → 连接器→ 展开「飞书自建应用」→ 填 App ID 和 App Secret → 点<strong>「用飞书账号授权」</strong>（在「本人授权」块里，会自动先保存凭证）。</p>
     </div>
   </div>
   <div class="step">
@@ -864,7 +885,7 @@
   <p>主界面显示「连不上引擎」和一个「重试」按钮。</p>
   <ul>
     <li>先点<strong>重试</strong></li>
-    <li>还不行 → 侧边栏「运行环境」看「引擎」是不是「未运行」，有「引擎错误」就照着处理</li>
+    <li>还不行 → ☰ → 引擎 → 运行环境看「引擎」是不是「未运行」，有「引擎错误」就照着处理</li>
     <li>再不行 → 点「重启引擎」</li>
   </ul>
   <p>常见文案「本地引擎还没就绪（8891 未响应）。稍等几秒点重试；若一直这样，去「运行环境」看引擎错误。」</p>
@@ -875,7 +896,7 @@
   <h3>AI 看不到新装的技能 / 工具</h3>
   <ul>
     <li>先等自动重连完成，再试一条消息。旧会话仍找不到新工具时，开一个新对话。</li>
-    <li>如果引擎一直没有连上，到 ☰ →「运行环境」查看错误并重启引擎。</li>
+    <li>如果引擎一直没有连上，到 ☰ → 引擎 → 运行环境查看错误并重启引擎。</li>
   </ul>
 
   <h3>工具调用卡住不动</h3>
@@ -904,7 +925,7 @@
   <p>打开连接器 → 本人授权 → <strong>手动粘贴回调链接</strong>，在发起授权后 5 分钟内，粘贴地址栏里包含 <code>code</code> 和 <code>state</code> 的完整回调链接。不要分享这个链接。</p>
 
   <h3>上下文满了、对话变笨</h3>
-  <p>侧边栏点<strong>「压缩上下文」</strong>。或者直接开个新对话。</p>
+  <p>本轮结束后，点 <strong>☰ → 对话工具 → 压缩上下文</strong>，或直接新建对话。</p>
 
   <h3>切换项目时提示「请新建会话后选择项目」</h3>
   <p>说明这个会话已经绑定过项目，或已经引用过记忆。注入过的内容没法从会话历史里撤回，为避免两个项目的记忆混在同一上下文里，范围一旦定下就锁定。开一个新对话、先选好项目再聊即可。</p>
@@ -934,9 +955,9 @@
         <tr><td>看执行细节</td><td>顶栏「轨迹」</td></tr>
         <tr><td>换会话 / 删会话</td><td>☰ → 会话</td></tr>
         <tr><td>装技能</td><td>☰ → 技能 → 市场</td></tr>
-        <tr><td>配飞书</td><td>☰ → 连接器</td></tr>
-        <tr><td>提权 / 看引擎状态</td><td>☰ → 运行环境</td></tr>
-        <tr><td>压缩上下文</td><td>☰ → 压缩上下文</td></tr>
+        <tr><td>配飞书</td><td>☰ → 设备与连接 → 连接器</td></tr>
+        <tr><td>提权 / 看引擎状态</td><td>☰ → 引擎 → 运行环境</td></tr>
+        <tr><td>压缩上下文</td><td>☰ → 对话工具 → 压缩上下文</td></tr>
         <tr><td>换主题色</td><td>☰ → 外观</td></tr>
         <tr><td>管理记忆 / 确认候选</td><td>☰ → 记忆</td></tr>
         <tr><td>本轮不用记忆</td><td>输入框上方预览条 →「本次不追加、不学习」</td></tr>
@@ -971,7 +992,7 @@
 </section>
 
 <footer>
-  WorkBuddy 手机版 2.0.0-alpha81 · 完整使用指导<br>
+  WorkBuddy 手机版 2.0.0-alpha83 · 完整使用指导<br>
   文档随包版本更新 · 2026-12-18
 </footer>
 

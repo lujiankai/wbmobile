@@ -4,7 +4,7 @@
 
 **Give your AI assistant a task on the phone itself.** Sign in with WorkBuddy to organize files, run commands and control Android apps with your permission. The agent runs on your phone, with no paired computer or separate API key required.
 
-**[Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha81/wb-2.0.0-alpha81-arm64.apk)** · Android 8.0+ · arm64-v8a · [Quick start](#quick-start)
+**[Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha83/wb-2.0.0-alpha83-arm64.apk)** · Android 8.0+ · arm64-v8a · [Quick start](#quick-start)
 
 > Try asking “List this week’s PDFs in my Downloads folder by date. Flag groups with similar filenames. Show me the list before moving anything.”
 
@@ -112,7 +112,7 @@ Keep the in-app sign-in page open while the engine checks for authorization. And
 A reply can include expandable reasoning and tool status, a formatted answer, elapsed time, steps, **N credits this turn** and **Context**. Tap a collapsed long reply to read it. If you scroll up while a reply is streaming, **Jump to latest** takes you back to the latest text.
 
 - **Context** — At 70% a reminder appears. You can dismiss it. At 90% a new prompt offers **Compact context** and **New chat** once the current turn finishes.
-- **Commands** — Send a slash command such as `/compact` or select one under ☰ → **Commands**. Tapping a command runs it.
+- **Commands** — Send a slash command such as `/compact` or open **☰ → Chat tools → Commands**. Tapping a command runs it.
 - **Attachments** — Tap 📎 to select files and ✕ to remove one. The app sends images inline and attaches references for other files. Typing `@` has no special effect.
 - **Conversations** — Use the plus icon or ☰ → **New chat**. In **Chats**, tap a conversation to reopen it or the trash icon to request deletion. Confirm the deletion when prompted.
 
@@ -144,7 +144,17 @@ Tap the model name above the input field to see available models, credit multipl
 
 ## 7. Sidebar
 
-Use ☰ to open **Chats**, **Skills**, **Memory**, **Wireless debugging**, **Connectors**, **Virtual display** or **Commands**. Use **Reconnect engine** to reconnect. **Runtime** shows how the engine is running.
+[Preview the sidebar in Chinese](./docs/images/menu-zh.gif) · If you have an older version with a flat menu, tap the action directly.
+
+Tap **☰** to open **New chat**, **Chats**, **Skills** or **Memory** directly. Tap a group to expand or collapse it.
+
+| Group | Options |
+| --- | --- |
+| **Chat tools** | Commands, Compact context, Local chat activity |
+| **Devices & connections** | Wireless debugging, Virtual display, Connectors |
+| **Engine** | Runtime, Reconnect engine |
+
+**Usage**, **Appearance** and **Language** are below the groups. Tap **Sign out** at the bottom and confirm to sign out.
 
 - **Compact context** asks the engine to summarize earlier turns. It preserves your draft and attachments. The memory allowance resets after successful compaction. Starting a new conversation leaves the old draft with its conversation.
 - **Usage** shows today, the last seven days, totals by model and the 20 most recent records. These figures come from local records. Clearing app data or changing phones resets them. Check your provider for billing.
@@ -189,7 +199,7 @@ Local matching and suggestion rules run without a model request. The model can m
 
 ## 10. Wireless debugging
 
-Only set this up on your own device when a task requires Android shell permissions. In ☰ → **Wireless debugging**, open Developer options, enable Wireless debugging and choose “Pair device with pairing code”. Leave the six-digit code dialog open.
+Only set this up on your own device when a task requires Android shell permissions. In **☰ → Devices & connections → Wireless debugging**, open Developer options, enable Wireless debugging and choose “Pair device with pairing code”. Leave the six-digit code dialog open.
 
 - Tap **Scan again** in WorkBuddy, enter the code, then tap **Pair and connect**. Use **Test id** to check the connection.
 - To keep the system dialog visible, choose **Enter code in notification** beforehand and enter the code in the notification shade.
@@ -199,7 +209,7 @@ Some Android builds restrict discovery. Check the last error and **Runtime** to 
 
 ## 11. Virtual display
 
-**Virtual display** needs an active wireless ADB connection, root or Shizuku in root mode. Check **Runtime** first. A second display still shares the device's apps and data.
+**☰ → Devices & connections → Virtual display** requires an active wireless ADB connection, root or Shizuku in root mode. Check **Runtime** first. A second display still shares the device's apps and data.
 
 Tap **Start**, then **Open app** and supply the package or activity name, such as `com.android.settings/.Settings`. Tap **Refresh image** to refresh the preview. Tapping the preview sends a tap to that position. **Type** sends text to the focused field. **Back**, **Home** and **Recents** navigate within the display. Tap **Stop** when finished.
 
@@ -210,7 +220,7 @@ The connector supports chat, documents, wiki search and Feishu Base. Verify the 
 1. Create a custom enterprise app on the [Feishu developer portal](https://open.feishu.cn/app). Get its App ID and App Secret from the credentials page. Enter credentials only in the connector settings.
 2. In the app's security settings, register `http://127.0.0.1:3846/` as the redirect URL. Keep the protocol, port and trailing slash exactly as shown. WorkBuddy receives the callback on your phone.
 3. Enable the permissions you need and publish the Feishu app version. Leave the scope field empty for the defaults, or separate your enabled scopes with spaces.
-4. In ☰ → **Connectors** → **Feishu custom app**, enter both values. Under **Personal authorization**, tap **Authorize with Feishu** for personal access. The first setup may restart the engine. Later credential changes take effect on the next message.
+4. In **☰ → Devices & connections → Connectors** → **Feishu custom app**, enter both values. Under **Personal authorization**, tap **Authorize with Feishu** for personal access. The first setup may restart the engine. Later credential changes take effect on the next message.
 
 | Scope | Purpose |
 | --- | --- |
@@ -239,7 +249,7 @@ Ask WorkBuddy to find a reimbursement policy, summarize a document or list table
 
 ## 13. Runtime and permissions
 
-Open **Runtime** to check the active access method, engine status, wireless connection, local service address, session ID and engine working directory.
+Open **☰ → Engine → Runtime** to check the active access method, engine status, wireless connection, local service address, session ID and engine working directory.
 
 - **Startup mode** offers Auto, root, Shizuku, Wireless ADB or App only. Restart the engine after changing this setting. Use the minimum access needed for the task.
 - **Shizuku** shows whether the service is installed, running and authorized. Use the displayed button to authorize it or refresh the status.
@@ -250,10 +260,10 @@ Open **Runtime** to check the active access method, engine status, wireless conn
 
 | Symptom | What to try |
 | --- | --- |
-| Can’t connect to engine or a startup screen lasting over 40 seconds | Tap Retry. Check Engine error in Runtime, then try Restart engine |
+| Can’t connect to engine or a startup screen lasting over 40 seconds | Tap Retry. Check Engine error under ☰ → Engine → Runtime, then try Restart engine |
 | A new skill is missing | Let the app reconnect. Try a new conversation if the current one still has the old tool list |
 | A task is waiting | Check Activity, the permission dialog and the question notification before retrying |
-| Context is nearly full | Finish the turn, then compact or open a new conversation |
+| Context is nearly full | Finish the turn, then tap ☰ → Chat tools → Compact context or open a new chat |
 | The project is locked | Start a fresh conversation and select the project before using memory |
 | There is no memory preview | Confirm the account and project, the switch and the turn's opt-out setting. A weak match, an expired entry or an exhausted budget can leave the list empty |
 | Feishu denies access | Check the identity, group membership, published permissions and OAuth scopes. If the callback fails, use **Personal authorization** → **Paste callback URL manually** and paste the complete URL with `code` and `state` within five minutes of starting authorization. |
@@ -278,7 +288,10 @@ Open **Runtime** to check the active access method, engine status, wireless conn
 | Review memories / skip once | ☰ → Memory → Pending / Skip this turn |
 | Save a message | Long-press your own message → Add memory |
 | Confirm a saved procedure | ☰ → Memory → Procedure → Insert procedure and review before sending |
-| Reconnect / restart | ☰ → Reconnect engine / ☰ → Runtime → Restart engine |
+| Review credits and memories for a turn | ☰ → Chat tools → Local chat activity |
+| Open wireless debugging or a virtual display | ☰ → Devices & connections → Wireless debugging / Virtual display |
+| Set up Feishu | ☰ → Devices & connections → Connectors |
+| Reconnect / restart | ☰ → Engine → Reconnect engine / ☰ → Engine → Runtime → Restart engine |
 | Local gateway | `http://127.0.0.1:3847/` |
 | MCP endpoint | `http://127.0.0.1:3847/mcp` |
 | Feishu OAuth callback | `http://127.0.0.1:3846/` |
@@ -286,6 +299,20 @@ Open **Runtime** to check the active access method, engine status, wireless conn
 ---
 
 ## Release history
+
+**2.0.0-alpha83** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha83/wb-2.0.0-alpha83-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha83)
+
+### alpha83 · A quieter sidebar with shortcuts at the top
+
+New chat, Chats, Skills and Memory are one tap away. Open Chat tools, Devices & connections or Engine to see more actions. Only one group opens at a time. Sign out stays at the bottom and still asks for confirmation.
+
+Buttons spring back on release and the indicator slides between Chat and Activity. These effects respect the system setting to disable animations. Install over alpha81 or alpha82 without uninstalling first.
+
+**2.0.0-alpha82** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha82/wb-2.0.0-alpha82-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha82)
+
+### alpha82 · WeChat and international sign-in
+
+Tap Retry WeChat if WeChat does not open, or Continue in browser if the page stalls. Google and GitHub sign-in use the international endpoint.
 
 **2.0.0-alpha81** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha81/wb-2.0.0-alpha81-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha81)
 

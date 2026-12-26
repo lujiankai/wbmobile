@@ -121,6 +121,8 @@
   "images": "画像",
   "reasoning": "推論",
   "switchFailed": "切り替えられませんでした。{p1}",
+  "drawerChatTools": "チャットツール",
+  "drawerDevices": "デバイスと接続",
   "menu": "メニュー",
   "chat": "チャット",
   "timeline": "履歴",

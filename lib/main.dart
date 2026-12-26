@@ -17,11 +17,13 @@ import 'wb/memory.dart';
 import 'wb/memory_ui.dart';
 import 'wb/native_messages.dart';
 import 'wb/permission.dart';
+import 'wb/press_scale.dart';
 import 'wb/question_dialog.dart';
 import 'wb/questions.dart';
 import 'wb/rest.dart';
 import 'wb/sheets.dart';
 import 'wb/theme.dart';
+import 'wb/workbuddy_drawer.dart';
 
 /// WorkBuddy 2.0 —— 对话 / 轨迹 双视图 + 运行岛 + 工具折叠。
 ///
@@ -2598,7 +2600,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final compact = available<550 || MediaQuery.viewInsetsOf(context).bottom>0;
     final canAct = _ready && !_busy && !_stopping && !_uploading;
     return Scaffold(
-      drawer: _needLogin ? null : _drawer(),
+      drawer: _needLogin ? null : WorkBuddyDrawer(
+        onSelect: _onMenuAction, canSignOut: _rest != null,
+      ),
       body: SafeArea(
         child: Column(
           children: [
@@ -2672,134 +2676,69 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     ));
   }
 
-  Widget _drawer() {
-    Widget item(IconData ic, String label, VoidCallback tap) => ListTile(
-          leading: Icon(ic, size: 18, color: Wb.dim),
-          title: Text(label, style: TextStyle(color: Wb.text, fontSize: 13.5)),
-          onTap: tap,
-        );
+  Future<void> _onMenuAction(MenuAction action) async {
     final rest = _rest;
-    return Drawer(
-      backgroundColor: Wb.c0,
-      child: SafeArea(
-        child: ListView(
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(16, 18, 16, 10),
-              child: Text('WorkBuddy',
-                  style: TextStyle(
-                      color: Wb.text, fontSize: 15, fontWeight: FontWeight.w600)),
-            ),
-            if (rest != null)
-              item(Icons.logout, tr.signOut, () {
-                Navigator.pop(context);
-                _signOut();
-              }),
-            item(Icons.forum_outlined, tr.chats, () {
-              Navigator.pop(context);
-              _showSessions();
-            }),
-            item(Icons.bolt_outlined, tr.skills, () async {
-              Navigator.pop(context);
-              if (rest == null || !_canChangeSession()) return;
-              var changed = false;
-              var closed = false;
-              await wbSheet(context, tr.skills, SkillsPanel(rest: rest, onChanged: () {
-                changed = true;
-                if (closed) _afterSkillsChange();
-              }));
-              closed = true;
-              if (changed) _afterSkillsChange();
-            }),
-            item(Icons.memory_outlined, tr.memory, () async {
-              Navigator.pop(context);
-              await _openMemoryCenter();
-            }),
-            item(Icons.usb, tr.wirelessDebug, () async {
-              Navigator.pop(context);
-              if (rest == null) return;
-              await wbSheet(context, tr.wirelessDebug, AdbPanel(rest: rest));
-            }),
-            item(Icons.extension_outlined, tr.connectors, () async {
-              Navigator.pop(context);
-              if (rest == null || !_canChangeSession()) return;
-              await wbSheet(
-                  context,
-                  tr.feishuConnector,
-                  ConnectorPanel(
-                    rest: rest,
-                    // ★ 引擎重启后重新接上 ACP 连接。
-                    //   引擎进程重启 = ACP 连接断开，必须重连；
-                    //   但**不新建会话** —— 对话记录留着，主人能接着聊。
-                    onEngineRestarted: () async {
-                      await _boot(reconnect: true);
-                      if (!_ready) throw StateError(tr.chatNotReconnected);
-                    },
-                  ));
-            }),
-            item(Icons.smartphone, tr.virtualDisplay, () async {
-              Navigator.pop(context);
-              if (rest == null) return;
-              await wbSheet(context, tr.virtualDisplay, VscreenPanel(rest: rest));
-            }),
-            item(Icons.terminal_outlined, tr.commands, () {
-              Navigator.pop(context);
-              _showCommands();
-            }),
-            item(Icons.compress, tr.compact, () async {
-              Navigator.pop(context);
-              await _compactContext();
-            }),
-            item(Icons.receipt_long_outlined,tr.chatLog,(){
-              Navigator.pop(context);
-              _showActivity();
-            }),
-            item(Icons.donut_small_outlined, tr.usage, () async {
-              Navigator.pop(context);
-              await wbSheet(context, tr.creditUsage, UsagePanel(usage: _usage.where((r)=>r['owner']==null || r['owner']==_ownerId).toList()));
-            }),
-            ListTile(
-              key: const ValueKey('language-menu'),
-              leading: Icon(Icons.translate, size: 18, color: Wb.dim),
-              title: Text(tr.language, style: TextStyle(color: Wb.text, fontSize: 13.5)),
-              trailing: Text(AppLanguages.names[languages.locale.languageCode]!,
-                  style: TextStyle(color: Wb.dim, fontSize: 12)),
-              onTap: () {
-                Navigator.pop(context);
-                showLanguagePicker(context);
-              },
-            ),
-            item(Icons.palette_outlined, tr.appearance, () async {
-              Navigator.pop(context);
-              await wbSheet(context, tr.appearance, const AppearancePanel());
-            }),
-            item(Icons.tune, tr.runtime, () async {
-              Navigator.pop(context);
-              await wbSheet(
-                  context,
-                  tr.runtime,
-                  EnvPanel(
-                    env: _env,
-                    rest: _rest,
-                    onRestart: _restartEngine,
-                    onEnv: (m) {
-                      if (mounted) setState(() => _env = m);
-                    },
-                  ));
-            }),
-            const Divider(height: 18),
-            item(Icons.add_comment_outlined, tr.newChat, () {
-              Navigator.pop(context);
-              _openSession();
-            }),
-            item(Icons.refresh, tr.reconnectEngine, () {
-              Navigator.pop(context);
-              _retry();
-            }),
-          ],
-        ),
-      ),
-    );
+    switch (action) {
+      case MenuAction.newChat:
+        await _openSession();
+      case MenuAction.chats:
+        await _showSessions();
+      case MenuAction.skills:
+        if (rest == null || !_canChangeSession()) return;
+        var changed = false;
+        var closed = false;
+        await wbSheet(context, tr.skills, SkillsPanel(rest: rest, onChanged: () {
+          changed = true;
+          if (closed) _afterSkillsChange();
+        }));
+        closed = true;
+        if (changed) _afterSkillsChange();
+      case MenuAction.memory:
+        await _openMemoryCenter();
+      case MenuAction.commands:
+        await _showCommands();
+      case MenuAction.compact:
+        await _compactContext();
+      case MenuAction.chatLog:
+        await _showActivity();
+      case MenuAction.wirelessDebug:
+        if (rest == null) return;
+        await wbSheet(context, tr.wirelessDebug, AdbPanel(rest: rest));
+      case MenuAction.virtualDisplay:
+        if (rest == null) return;
+        await wbSheet(context, tr.virtualDisplay, VscreenPanel(rest: rest));
+      case MenuAction.connectors:
+        if (rest == null || !_canChangeSession()) return;
+        await wbSheet(context, tr.feishuConnector, ConnectorPanel(
+          rest: rest,
+          onEngineRestarted: () async {
+            // Reconnect ACP to the current conversation, keeping its history.
+            await _boot(reconnect: true);
+            if (!_ready) throw StateError(tr.chatNotReconnected);
+          },
+        ));
+      case MenuAction.runtime:
+        await wbSheet(context, tr.runtime, EnvPanel(
+          env: _env,
+          rest: rest,
+          onRestart: _restartEngine,
+          onEnv: (m) {
+            if (mounted) setState(() => _env = m);
+          },
+        ));
+      case MenuAction.reconnect:
+        _retry();
+      case MenuAction.usage:
+        await wbSheet(context, tr.creditUsage, UsagePanel(
+          usage: _usage.where((r) => r['owner'] == null || r['owner'] == _ownerId).toList(),
+        ));
+      case MenuAction.appearance:
+        await wbSheet(context, tr.appearance, const AppearancePanel());
+      case MenuAction.language:
+        await showLanguagePicker(context);
+      case MenuAction.signOut:
+        await _signOut();
+    }
   }
 
   /// 输入框上方那一条：左边当前模型（点开可切），右边本次会话消耗
@@ -2906,43 +2845,46 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       child: Row(
         children: [
           Expanded(
-            child: GestureDetector(
-              onTap: _ready ? _openModelSheet : null,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(8, 4, 6, 4),
-                decoration: BoxDecoration(
-                  color: Wb.accentSoft,
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (width >= 390 && !compact) ...[
-                      Icon(Icons.auto_awesome, size: 12, color: Wb.accent),
-                      const SizedBox(width: 5),
-                    ],
-                    Flexible(
-                      child: Text(_modelName,
-                          maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: Wb.accent, fontSize: 11.5, fontWeight: FontWeight.w500)),
-                    ),
-                    if (!compact && rate.isNotEmpty)
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: width * .13),
-                        child: FittedBox(fit: BoxFit.scaleDown, child: Text(' $rate',
-                            maxLines: 1, style: TextStyle(color: Wb.accent, fontSize: 11.5))),
+            child: PressScale(
+              scale: .97, enabled: _ready,
+              child: GestureDetector(
+                onTap: _ready ? _openModelSheet : null,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(8, 4, 6, 4),
+                  decoration: BoxDecoration(
+                    color: Wb.accentSoft,
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (width >= 390 && !compact) ...[
+                        Icon(Icons.auto_awesome, size: 12, color: Wb.accent),
+                        const SizedBox(width: 5),
+                      ],
+                      Flexible(
+                        child: Text(_modelName,
+                            maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: Wb.accent, fontSize: 11.5, fontWeight: FontWeight.w500)),
                       ),
-                    Icon(Icons.expand_more, size: 13, color: Wb.accent),
-                  ],
+                      if (!compact && rate.isNotEmpty)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: width * .13),
+                          child: FittedBox(fit: BoxFit.scaleDown, child: Text(' $rate',
+                              maxLines: 1, style: TextStyle(color: Wb.accent, fontSize: 11.5))),
+                        ),
+                      Icon(Icons.expand_more, size: 13, color: Wb.accent),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
           const SizedBox(width: 6),
           ConstrainedBox(constraints: BoxConstraints(maxWidth: width * .30),
-              child: _modeChip()),
+              child: PressScale(enabled: _ready, child: _modeChip())),
           const SizedBox(width:5),
-          _contextChip(),
+          PressScale(child: _contextChip()),
           if (!compact && _sessionCredits > 0)
             Padding(
               padding: const EdgeInsets.only(left: 6),
@@ -3123,18 +3065,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Widget _topBar() {
+    final canCreate = _ready && !_busy && !_uploading && !_stopping;
     return Container(
-      height: 46,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Row(
         children: [
           Builder(
-            builder: (c) => IconButton(
-              onPressed: () => Scaffold.of(c).openDrawer(),
-              icon: Icon(Icons.menu, size: 20, color: Wb.dim),
-              tooltip: tr.menu,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+            builder: (c) => PressScale(
+              child: IconButton(
+                onPressed: () => Scaffold.of(c).openDrawer(),
+                icon: Icon(Icons.menu, size: 20, color: Wb.dim),
+                tooltip: tr.menu,
+                padding: EdgeInsets.zero,
+              ),
             ),
           ),
           const SizedBox(width: 2),
@@ -3172,11 +3116,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               );
             }),
           ),
-          IconButton(
-            onPressed: _ready && !_busy && !_uploading && !_stopping ? _openSession : null,
-            icon: const Icon(Icons.add_comment_outlined, size: 20),
-            color: Wb.dim,
-            tooltip: tr.newChat,
+          PressScale(
+            enabled: canCreate,
+            child: IconButton(
+              onPressed: canCreate ? _openSession : null,
+              icon: const Icon(Icons.add_comment_outlined, size: 20),
+              color: Wb.dim,
+              tooltip: tr.newChat,
+            ),
           ),
         ],
       ),
@@ -3184,34 +3131,63 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Widget _segmented() {
-    Widget item(String label, bool on, VoidCallback tap) => GestureDetector(
-          onTap: tap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: on ? Wb.surfaceHi : Colors.transparent,
-              borderRadius: BorderRadius.circular(7),
+    final animated = !MediaQuery.disableAnimationsOf(context);
+    Widget item(String label, bool isTimeline) {
+      final selected = _trajectory == isTimeline;
+      return Expanded(
+        child: Semantics(
+          selected: selected,
+          button: true,
+          child: PressScale(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(9),
+              onTap: () {
+                setState(() => _trajectory = isTimeline);
+                if (!isTimeline) _toBottom();
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                child: Text(label, textAlign: TextAlign.center, style: TextStyle(
+                  color: selected ? Wb.text : Wb.dim, fontSize: 12, height: 1.4,
+                  fontWeight: FontWeight.w600,
+                )),
+              ),
             ),
-            child: Text(label,
-                style: TextStyle(
-                    color: on ? Wb.text : Wb.dim,
-                    fontSize: 12,
-                    fontWeight: on ? FontWeight.w600 : FontWeight.w400)),
           ),
-        );
+        ),
+      );
+    }
+
     return Container(
-      padding: const EdgeInsets.all(2),
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: Wb.surface,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: Wb.line),
+        color: Wb.surfaceHi,
+        borderRadius: BorderRadius.circular(12),
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        item(tr.chat, !_trajectory, () {
-          setState(() => _trajectory = false);
-          _toBottom();
-        }),
-        item(tr.timeline, _trajectory, () => setState(() => _trajectory = true)),
+      child: Stack(children: [
+        Positioned.fill(
+          child: AnimatedAlign(
+            alignment: _trajectory ? Alignment.centerRight : Alignment.centerLeft,
+            duration: animated ? const Duration(milliseconds: 265) : Duration.zero,
+            curve: Curves.easeOutBack,
+            child: FractionallySizedBox(
+              widthFactor: .5,
+              heightFactor: 1,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Wb.isDark ? Wb.accentSoft : Wb.c0,
+                  borderRadius: BorderRadius.circular(9),
+                  boxShadow: const [BoxShadow(
+                    color: Color(0x14000000), offset: Offset(0, 1), blurRadius: 3,
+                  )],
+                ),
+              ),
+            ),
+          ),
+        ),
+        IntrinsicWidth(
+          child: Row(children: [item(tr.chat, false), item(tr.timeline, true)]),
+        ),
       ]),
     );
   }
@@ -3693,17 +3669,25 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             Wrap(
               spacing: 10, runSpacing: 6, alignment: WrapAlignment.center,
               children: [
-                OutlinedButton.icon(
-                  onPressed: _ready && !_uploading ? _showSessions : null,
-                  style: OutlinedButton.styleFrom(side: BorderSide(color: Wb.line)),
-                  icon: const Icon(Icons.history, size: 17),
-                  label: Text(tr.chatHistory, style: TextStyle(fontSize: 13)),
+                PressScale(
+                  enabled: _ready && !_uploading,
+                  scale: .96,
+                  child: OutlinedButton.icon(
+                    onPressed: _ready && !_uploading ? _showSessions : null,
+                    style: OutlinedButton.styleFrom(side: BorderSide(color: Wb.line)),
+                    icon: const Icon(Icons.history, size: 17),
+                    label: Text(tr.chatHistory, style: TextStyle(fontSize: 13)),
+                  ),
                 ),
-                OutlinedButton.icon(
-                  onPressed: _ready && !_uploading ? _showCommands : null,
-                  style: OutlinedButton.styleFrom(side: BorderSide(color: Wb.line)),
-                  icon: const Icon(Icons.terminal, size: 17),
-                  label: Text(tr.viewCommands, style: TextStyle(fontSize: 13)),
+                PressScale(
+                  enabled: _ready && !_uploading,
+                  scale: .96,
+                  child: OutlinedButton.icon(
+                    onPressed: _ready && !_uploading ? _showCommands : null,
+                    style: OutlinedButton.styleFrom(side: BorderSide(color: Wb.line)),
+                    icon: const Icon(Icons.terminal, size: 17),
+                    label: Text(tr.viewCommands, style: TextStyle(fontSize: 13)),
+                  ),
                 ),
               ],
             ),
@@ -4318,11 +4302,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              IconButton(
-                tooltip: _uploading ? tr.addingAttachment : tr.addAttachment,
-                onPressed: _ready && !_uploading ? _pickAttach : null,
-                icon: const Icon(Icons.attach_file, size: 21),
-                color: Wb.dim,
+              PressScale(
+                enabled: _ready && !_uploading,
+                child: IconButton(
+                  tooltip: _uploading ? tr.addingAttachment : tr.addAttachment,
+                  onPressed: _ready && !_uploading ? _pickAttach : null,
+                  icon: const Icon(Icons.attach_file, size: 21),
+                  color: Wb.dim,
+                ),
               ),
               Expanded(
                 child: Container(
@@ -4363,16 +4350,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 valueListenable: _input,
                 builder: (_, value, child) {
                   final canSend = _ready && !_uploading && !_stopping && value.text.trim().isNotEmpty;
-                  return IconButton.filled(
-                    tooltip: _busy ? tr.stopReply : tr.send,
-                    onPressed: _busy ? (_stopping ? null : _stop) : (canSend ? _send : null),
-                    style: IconButton.styleFrom(
-                      backgroundColor: _busy ? Wb.surfaceHi : Wb.accent,
-                      foregroundColor: _busy ? Wb.text : Theme.of(context).colorScheme.onPrimary,
-                      disabledBackgroundColor: Wb.surfaceHi,
-                      disabledForegroundColor: Wb.dim,
+                  return PressScale(
+                    enabled: _busy ? !_stopping : canSend,
+                    child: IconButton.filled(
+                      tooltip: _busy ? tr.stopReply : tr.send,
+                      onPressed: _busy ? (_stopping ? null : _stop) : (canSend ? _send : null),
+                      style: IconButton.styleFrom(
+                        backgroundColor: _busy ? Wb.surfaceHi : Wb.accent,
+                        foregroundColor: _busy ? Wb.text : Theme.of(context).colorScheme.onPrimary,
+                        disabledBackgroundColor: Wb.surfaceHi,
+                        disabledForegroundColor: Wb.dim,
+                      ),
+                      icon: Icon(_busy ? Icons.stop_rounded : Icons.arrow_upward_rounded, size: 21),
                     ),
-                    icon: Icon(_busy ? Icons.stop_rounded : Icons.arrow_upward_rounded, size: 21),
                   );
                 },
               ),

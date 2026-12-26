@@ -121,6 +121,8 @@
   "images": "图片",
   "reasoning": "思考",
   "switchFailed": "切换失败：{p1}",
+  "drawerChatTools": "对话工具",
+  "drawerDevices": "设备与连接",
   "menu": "菜单",
   "chat": "对话",
   "timeline": "轨迹",

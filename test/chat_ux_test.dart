@@ -423,6 +423,59 @@ void main() {
   });
 
 
+  group('侧栏分组', () {
+    Finder entry(String label) =>
+        find.descendant(of: find.byType(Drawer), matching: find.text(label));
+
+    testWidgets('默认收起，切换分组时关闭上一组，再点标题可收起', (tester) async {
+      await _Bridge().launch(tester);
+      await _tap(tester, find.byTooltip(tr.menu));
+      final groups = {
+        tr.drawerChatTools: [tr.commands, tr.compact, tr.chatLog],
+        tr.drawerDevices: [tr.wirelessDebug, tr.virtualDisplay, tr.connectors],
+        tr.engine: [tr.runtime, tr.reconnectEngine],
+      };
+      void checkExpanded(String? active) {
+        for (final group in groups.entries) {
+          for (final label in group.value) {
+            expect(entry(label), group.key == active ? findsOneWidget : findsNothing);
+          }
+        }
+      }
+
+      checkExpanded(null);
+      for (final label in groups.keys) {
+        await tester.ensureVisible(entry(label));
+        await tester.pumpAndSettle();
+        await _tap(tester, entry(label));
+        checkExpanded(label);
+      }
+      await _tap(tester, entry(tr.engine));
+      checkExpanded(null);
+    });
+
+    testWidgets('小屏能从对话工具打开本机会话记录，返回后保留草稿和附件', (tester) async {
+      final bridge = _Bridge();
+      await bridge.launch(tester);
+      await tester.binding.setSurfaceSize(const Size(320, 520));
+      await _compose(tester);
+      await _tap(tester, find.byTooltip(tr.menu));
+      for (final label in [tr.drawerChatTools, tr.chatLog]) {
+        await tester.scrollUntilVisible(entry(label), 100,
+            scrollable: find.descendant(of: find.byType(Drawer), matching: find.byType(Scrollable)).first);
+        await tester.pumpAndSettle();
+        await _tap(tester, entry(label));
+      }
+      expect(find.text(tr.localBill), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text(tr.localBill), findsNothing);
+      expect(_input(tester), _draft);
+      expect(find.widgetWithText(Chip, _file), findsOneWidget);
+      expect(bridge.requests('acpPrompt'), isEmpty);
+    });
+  });
+
   group('account access', () {
     _Gateway gateway() => HttpOverrides.current as _Gateway;
 
