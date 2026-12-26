@@ -4,7 +4,7 @@
 
 **Give your AI assistant a task on the phone itself.** Sign in with WorkBuddy to organize files, run commands and control Android apps with your permission. The agent runs on your phone, with no paired computer or separate API key required.
 
-**[Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha83/wb-2.0.0-alpha83-arm64.apk)** · Android 8.0+ · arm64-v8a · [Quick start](#quick-start)
+**[Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha84/wb-2.0.0-alpha84-arm64.apk)** · Android 8.0+ · arm64-v8a · [Quick start](#quick-start)
 
 > Try asking “List this week’s PDFs in my Downloads folder by date. Flag groups with similar filenames. Show me the list before moving anything.”
 
@@ -122,6 +122,15 @@ Each question in **Your answer is needed** has its own multiline field, **Type y
 
 The counter shows how many questions you have answered. **Submit** becomes available once every question has a selection or nonblank text. A failed send keeps your answers in the dialog for retry. **Skip** skips the entire set. Your chat draft stays separate.
 
+### Task plan confirmation
+
+Before a task that needs tools (reading files, checking the device, running commands, editing code or controlling apps), the assistant first shows a short plan in the chat, then opens **Your answer is needed** with four choices: **Proceed with the plan**, **Adjust it**, **You decide** and **Don't start**.
+
+- Until you choose, the app blocks every tool call except questions, so the assistant must finish planning first.
+- **Proceed with the plan** or **You decide** lets the rest of the same task run without a prompt for every command. A new goal, deliverable, platform or side effect asks again.
+- **Adjust it** or typing your own adjustment asks for confirmation of the updated scope before anything runs.
+- **Don't start**, closing the dialog or switching apps does not count as consent. Every new message invalidates unanswered confirmations from the previous task; late or replayed answers never approve a new task.
+
 ### When an action needs approval
 
 **Permission needed** identifies the tool and the requested action. Where available, choose **Allow once** or **Deny**. Review any confirmation for ongoing permission. Connector tools may run without this prompt. Check recipients and the target file or table before requesting a change.
@@ -138,6 +147,14 @@ Tap the model name above the input field to see available models, credit multipl
 | Runtime | Sandbox or This device |
 | Parallel tasks | Enable or disable parallel tasks |
 
+### Custom system prompt
+
+Open **☰ → Chat tools → System prompt** and choose **Default**, **Append** or **Replace**. Default uses the built-in mobile behavior prompt; Append adds the selected preset after it; Replace uses only the preset text for the behavior layer, without re-adding the default persona or workflow.
+
+In every mode, the phone tool protocol, real authorization limits, live runtime environment and (when enabled) memory rules stay in place. Tool permissions are still enforced by the app; changing the prompt grants no new access. Manage presets, copy the default text to edit, restore defaults, inspect the effective prompt and estimate tokens per layer. Saved changes apply on the next model request without restarting the engine.
+
+Presets are stored on this device and shared by all main chats and `/v1`-compatible sessions of the same engine; they cannot be isolated per account or per session. Environment details (channel, permissions, working directory, ADB and virtual display state) refresh automatically when they change.
+
 ## 6. Chat and activity timeline
 
 **Chat** keeps the answer in view and folds details into cards. **Activity** shows the same turn in order, including the request, reasoning, each tool call and the reply. Green means success, red means failure and yellow means unfinished. If a task appears stuck, look for the last unfinished step.
@@ -150,7 +167,7 @@ Tap **☰** to open **New chat**, **Chats**, **Skills** or **Memory** directly. 
 
 | Group | Options |
 | --- | --- |
-| **Chat tools** | Commands, Compact context, Local chat activity |
+| **Chat tools** | Commands, Compact context, Local chat activity, System prompt |
 | **Devices & connections** | Wireless debugging, Virtual display, Connectors |
 | **Engine** | Runtime, Reconnect engine |
 
@@ -289,6 +306,7 @@ Open **☰ → Engine → Runtime** to check the active access method, engine st
 | Save a message | Long-press your own message → Add memory |
 | Confirm a saved procedure | ☰ → Memory → Procedure → Insert procedure and review before sending |
 | Review credits and memories for a turn | ☰ → Chat tools → Local chat activity |
+| Customize the prompt / inspect the effective prompt | ☰ → Chat tools → System prompt |
 | Open wireless debugging or a virtual display | ☰ → Devices & connections → Wireless debugging / Virtual display |
 | Set up Feishu | ☰ → Devices & connections → Connectors |
 | Reconnect / restart | ☰ → Engine → Reconnect engine / ☰ → Engine → Runtime → Restart engine |
@@ -299,6 +317,12 @@ Open **☰ → Engine → Runtime** to check the active access method, engine st
 ---
 
 ## Release history
+
+**2.0.0-alpha84** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha84/wb-2.0.0-alpha84-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha84)
+
+### alpha84 · Custom system prompt and task plan confirmation
+
+Adds **System prompt** (Chat tools → System prompt) with Default, Append and Replace modes, preset management, token estimates and an effective-prompt preview. Tasks that need tools first show a short plan and ask you to proceed, adjust, delegate or skip; until you decide, the app blocks other tools. Runtime details in the panel and in the prompt refresh together, and the displayed privilege channel matches the identity used for commands. Installs over alpha83 or earlier without uninstalling.
 
 **2.0.0-alpha83** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha83/wb-2.0.0-alpha83-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha83)
 

@@ -665,6 +665,8 @@ public final class WbAcpClient {
             turn.memoryOwner = owner;
             turn.experiences.putAll(experiences);
         }
+        // 每个新的用户任务先进入「待确认计划」状态；由 PreToolUse 钩子强制先计划后执行。
+        PlanGate.beginTask(sessionId, text);
         active = turn;
         publish(turn);
         reader = new Thread(() -> runPrompt(turn, text, extraPartsJson, memoryBlock), "wb-acp-prompt");
@@ -839,6 +841,16 @@ public final class WbAcpClient {
             turn = active;
         }
         reply(cid, id, result);
+        if (result != null && result.has("outcome")) {
+            // 直接 question 通道（_codebuddy.ai/question）没有 toolCallId：
+            // 交由 PlanGate 在当前任务代恰有一个待回答计划提问时消费并更新计划决定。
+            try {
+                PlanGate.onQuestionResolved(turn.session, new JSONObject()
+                        .put("sessionId", turn.session)
+                        .put("answers", result.opt("answers")));
+            } catch (Throwable ignored) {
+            }
+        }
         synchronized (this) {
             if (active == turn && !turn.finished && turn.progress.resolved(id, null)) publish(turn);
         }
@@ -876,6 +888,9 @@ public final class WbAcpClient {
                     && !response.optBoolean("queued")) {
                 throw new IllegalStateException("引擎尚未接收本次回复");
             }
+            String resolvedSession = params.optString("sessionId", "");
+            if (resolvedSession.isEmpty()) resolvedSession = turn.session;
+            PlanGate.onQuestionResolved(resolvedSession, params);
             synchronized (this) {
                 if (active == turn && !turn.finished && turn.progress.resolved(null, params)) publish(turn);
             }
@@ -1191,6 +1206,7 @@ public final class WbAcpClient {
     public synchronized void reset() {
         stopNotifyStream();
         abort();
+        PlanGate.resetAll();
         connectionId = null;
         sessionId = null;
         sessionPrompted = false;

@@ -39,7 +39,7 @@ final class AdbClient implements Closeable {
     private Socket socket;
     private SSLSocket tlsSocket;
     private final AtomicInteger nextLocalId = new AtomicInteger(ADB_AUTH_TOKEN);
-    private final Object shellLock = new Object();
+    private final java.util.concurrent.locks.ReentrantLock shellLock = new java.util.concurrent.locks.ReentrantLock();
 
     AdbClient(String str, int i, AdbKey adbKey) {
         this.host = str;
@@ -48,7 +48,46 @@ final class AdbClient implements Closeable {
     }
 
     boolean isConnected() {
-        return this.connected;
+        if (!this.connected) return false;
+        Socket s = this.tlsSocket != null ? this.tlsSocket : this.socket;
+        return s != null && !s.isClosed() && s.isConnected();
+    }
+
+    /**
+     * 轻量存活探测：发一条极短的 adb shell 命令，短超时。
+     * 如果别的 shell 正在占用锁则直接返回当前连接状态，避免阻塞调用方。
+     * 探测失败会关闭套接字并返回 false（调用方据此清空 client / 重置特权缓存）。
+     */
+    boolean probe(int timeoutMs) {
+        if (!isConnected()) return false;
+        if (!shellLock.tryLock()) return true;
+        try {
+            if (!isConnected()) return false;
+            Socket s = this.tlsSocket != null ? this.tlsSocket : this.socket;
+            if (s == null) return false;
+            int oldTimeout;
+            try {
+                oldTimeout = s.getSoTimeout();
+            } catch (Exception e) {
+                close();
+                return false;
+            }
+            try {
+                s.setSoTimeout(timeoutMs);
+                String out = new String(requestService("shell:echo __wb_ping__"), StandardCharsets.UTF_8);
+                return out.contains("__wb_ping__");
+            } catch (Exception e) {
+                close();
+                return false;
+            } finally {
+                try {
+                    Socket cur = this.tlsSocket != null ? this.tlsSocket : this.socket;
+                    if (cur != null && !cur.isClosed() && isConnected()) cur.setSoTimeout(oldTimeout);
+                } catch (Throwable ignored) {}
+            }
+        } finally {
+            shellLock.unlock();
+        }
     }
 
     void connect() throws Exception {
@@ -88,13 +127,16 @@ final class AdbClient implements Closeable {
 
     String shell(String str) throws Exception {
         String str2;
-        synchronized (this.shellLock) {
+        shellLock.lock();
+        try {
             try {
                 str2 = new String(requestService("shell:" + str), StandardCharsets.UTF_8);
             } catch (Exception e) {
                 close();
                 throw e;
             }
+        } finally {
+            shellLock.unlock();
         }
         return str2;
     }

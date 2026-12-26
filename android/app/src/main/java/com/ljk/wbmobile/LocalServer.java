@@ -272,7 +272,26 @@ final class LocalServer implements Runnable {
             case DIAG: handleDiag(r.method, r.path, body, out); break;
             case MEMORY: handleMemory(r.method, r.query, body, out); break;
             case EXPMEM: handleExpReport(r.method, r.query, body, out); break;
+            case PLAN_GATE: handlePlanGate(r.method, body, out); break;
             default: throw new GatewayRequest.Invalid(404);
+        }
+    }
+
+    /** PreToolUse 计划确认钩子的查询入口：只返回是否放行与给模型看的说明，不涉及任何用户正文。 */
+    private void handlePlanGate(String method, byte[] body, OutputStream out) throws IOException {
+        if (!"POST".equals(method)) {
+            writeAll(out, 405, "text/plain; charset=utf-8", "method not allowed".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        if (body == null || body.length > 65536) throw new GatewayRequest.Invalid(413);
+        try {
+            org.json.JSONObject j = new org.json.JSONObject(new String(body, StandardCharsets.UTF_8));
+            String reason = PlanGate.denyReason(j.optString("session_id", ""), j.optString("tool_name", ""),
+                    j.optString("call_id", ""));
+            if (reason == null) json(out, "{\"allow\":true}");
+            else json(out, new org.json.JSONObject().put("allow", false).put("reason", reason).toString());
+        } catch (Exception e) {
+            err(out, 400, "PLAN_GATE", "计划确认请求无效");
         }
     }
 
@@ -777,8 +796,10 @@ final class LocalServer implements Runnable {
                 } else {
                     err(outputStream, 404, "NO_ROUTE", "未知的 /_adb 路由");
                 }
-                // 连上/断开无线 ADB 会改变特权档位，让下一次 /_env 重新探测
+                // 连上/断开无线 ADB 会改变特权档位，让下一次 /_env 重新探测；
+                // 同时刷新系统提示词文件里的环境段。
                 Priv.reset();
+                PromptManager.refreshAsync(this.app);
             }
         } catch (Exception e) {
             err(outputStream, 500, "ADB_FAIL", safeMsg(e));
@@ -885,22 +906,23 @@ final class LocalServer implements Runnable {
     }
 
     private String envJson() {
-        int level = Priv.level(this.app);
-        int privUid = Priv.uid(this.app);
-        // 引擎固定以应用自身身份运行，这里的 uid 是引擎实际身份
-        int uid = android.os.Process.myUid();
+        // 面板、/ _env 与提示词环境段共用同一份采集结果，保证「显示通道 = 实际执行通道」。
+        PromptEnv e = PromptManager.collectEnv(this.app, Engine.memoryEnabled(this.app));
+        PromptManager.applyEnvSync(this.app, e);
         boolean z = Engine.healthy() && Engine.ours(Engine.password(this.app));
-        boolean shizukuInstalled = Priv.shizukuInstalled(this.app);
-        boolean z2 = shizukuInstalled && Priv.shizukuAlive();
-        boolean z3 = z2 && Priv.shizukuGranted();
-        return object("port", port, "level", level, "levelName", Priv.name(level), "uid", uid, "privUid", privUid,
-                "mode", Priv.mode(app), "canRunEngine", Priv.canRunEngine(level), "engineUp", z,
+        return object("port", port, "level", e.level, "levelName", e.levelName, "privName", e.levelName,
+                "uid", e.uid, "privUid", e.privUid,
+                "mode", e.mode, "canRunEngine", Priv.canRunEngine(e.level), "engineUp", z,
                 "engineError", Engine.lastError() == null ? "" : Engine.lastError(),
-                "home", Engine.homeDir(app, level).getAbsolutePath(), "allFiles", Priv.allFiles(),
-                "sdcard", Priv.sdcardOk(app), "shizuku", object("installed", shizukuInstalled,
-                        "alive", z2, "granted", z3, "version", Priv.shizukuVersion(), "uid", Priv.shizukuUid()),
-                "adb", object("connected", Priv.adbConnected(app), "state", AdbDaemon.get(app).stateName()),
-                "termux", object("installed", hasPkg("com.termux"), "usable", privUid == 0)).toString();
+                "home", e.home, "allFiles", e.allFiles,
+                "sdcard", Priv.sdcardOk(app), "shizuku", object("installed", e.shizukuInstalled,
+                        "alive", e.shizukuAlive, "granted", e.shizukuGranted,
+                        "version", e.shizukuVersion, "uid", e.shizukuUid),
+                "adb", object("connected", e.adbConnected, "state", e.adbState),
+                "adbConnected", e.adbConnected,
+                "vscreen", object("available", e.vscreenAvailable, "running", e.vscreenRunning),
+                "cwd", e.cwd,
+                "termux", object("installed", hasPkg("com.termux"), "usable", e.privUid == 0)).toString();
     }
 
     private boolean hasPkg(String str) {

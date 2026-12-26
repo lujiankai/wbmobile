@@ -2,6 +2,7 @@ package com.ljk.wbmobile.adb;
 
 import com.ljk.wbmobile.GwLog;
 import com.ljk.wbmobile.Priv;
+import com.ljk.wbmobile.PromptManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import java.io.File;
@@ -61,6 +62,8 @@ public final class AdbDaemon {
      *   于是整个无线调试（状态/发现/配对/连接）全部 500，等于功能不存在。
      */
     private volatile int lastConnectPort = 0;
+    private volatile long lastAliveAt = 0;
+    private volatile boolean lastAliveOk = false;
 
     private AdbDaemon(Context context) {
         this.app = context.getApplicationContext();
@@ -223,7 +226,10 @@ public final class AdbDaemon {
             this.lastConnectPort = port;
             this.state = "已连接";
             this.uid = probeUid();
+            this.lastAliveAt = System.currentTimeMillis();
+            this.lastAliveOk = true;
             Priv.reset();
+            try { PromptManager.refreshAsync(app); } catch (Throwable ignored) {}
             GwLog.i("adb auto-reconnected on port " + port + " uid=" + this.uid);
         } catch (Throwable th) {
             // 连不上很正常（端口变了 / 设备关了无线调试），下一轮继续
@@ -282,6 +288,8 @@ public final class AdbDaemon {
             sp().edit().putInt(K_LAST_CONNECT_PORT, i).commit();
             this.state = "已连接";
             this.uid = probeUid();
+            this.lastAliveAt = System.currentTimeMillis();
+            this.lastAliveOk = true;
             // ★ 连上后必须让特权探测重新算一次。
             //   Priv.level() 的结果是缓存的（cachedLevel），不重置的话
             //   面板会一直显示连之前的「应用自身」，主人明明拿到了
@@ -317,6 +325,8 @@ public final class AdbDaemon {
         this.uid = -1;
         this.state = "未连接";
         this.lastError = "";
+        this.lastAliveOk = false;
+        this.lastAliveAt = 0;
         // 断开后同样要重算特权 —— 不然面板还显示着「无线ADB（shell）」，
         // 实际已经用不了了。
         Priv.reset();
@@ -331,8 +341,31 @@ public final class AdbDaemon {
         return "{\"ok\":true,\"output\":\"" + jesc(new String(execRaw.output, StandardCharsets.UTF_8)) + "\",\"code\":" + execRaw.code + "}";
     }
 
+    /**
+     * 真实连接判定：除了缓存标记，还要周期性发短命令探测；
+     * 断网 / 关闭无线调试 / 对端断开时及时把连接清掉并通知特权缓存刷新，
+     * 避免面板和系统提示词继续显示已经失效的「无线ADB（shell）」。
+     */
     public boolean isConnected() {
-        return this.client != null && this.client.isConnected();
+        AdbClient c = this.client;
+        if (c == null) return false;
+        long now = System.currentTimeMillis();
+        if (lastAliveOk && now - lastAliveAt < 1500 && c.isConnected()) return true;
+        boolean ok = c.probe(1200);
+        lastAliveAt = now;
+        lastAliveOk = ok;
+        if (!ok) {
+            if (this.client == c) {
+                try { c.close(); } catch (Throwable ignored) {}
+                this.client = null;
+                this.uid = -1;
+                this.lastError = "";
+                if (!"配对中".equals(this.state)) this.state = "未连接";
+                Priv.reset();
+                try { PromptManager.refreshAsync(app); } catch (Throwable ignored) {}
+            }
+        }
+        return ok;
     }
 
     /** 给 /_env 用的简短状态：未配对 / 已配对 / 已连接 … */
@@ -350,11 +383,14 @@ public final class AdbDaemon {
     }
 
     private Result execRaw(String str) {
-        AdbClient adbClient = this.client;
-        int i = 126;
-        if (adbClient == null || !adbClient.isConnected()) {
+        if (!isConnected()) {
             return new Result("wb: 无线 ADB 未连接".getBytes(StandardCharsets.UTF_8), 126);
         }
+        AdbClient adbClient = this.client;
+        if (adbClient == null) {
+            return new Result("wb: 无线 ADB 未连接".getBytes(StandardCharsets.UTF_8), 126);
+        }
+        int i = 126;
         String str2 = "__WBEXIT_" + System.nanoTime() + "_END";
         try {
             String shell = adbClient.shell("sh -c " + shellQuote(str + "\n__wb_rc=$?\necho \"" + str2 + "$__wb_rc\"\n"));
@@ -380,6 +416,17 @@ public final class AdbDaemon {
             }
             return new Result(substring.getBytes(StandardCharsets.UTF_8), i);
         } catch (Exception e2) {
+            // 执行中出错通常就是断连：立即收尾并通知提示词/面板刷新
+            try { adbClient.close(); } catch (Throwable ignored) {}
+            if (this.client == adbClient) {
+                this.client = null;
+                this.uid = -1;
+                this.state = "未连接";
+                this.lastAliveOk = false;
+                this.lastAliveAt = System.currentTimeMillis();
+                Priv.reset();
+                try { PromptManager.refreshAsync(app); } catch (Throwable ignored) {}
+            }
             return new Result(("wb: adb shell 失败：" + e2).getBytes(StandardCharsets.UTF_8), 126);
         }
     }

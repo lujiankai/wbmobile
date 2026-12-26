@@ -17,6 +17,7 @@ enum MenuAction {
   wirelessDebug,
   virtualDisplay,
   connectors,
+  systemPrompt,
   runtime,
   reconnect,
   usage,
@@ -124,6 +125,7 @@ class _WorkBuddyDrawerState extends State<WorkBuddyDrawer> {
           _link(MenuAction.commands, Icons.terminal_rounded, tr.commands),
           _link(MenuAction.compact, Icons.compress_rounded, tr.compact),
           _link(MenuAction.chatLog, Icons.receipt_long_outlined, tr.chatLog),
+          _link(MenuAction.systemPrompt, Icons.article_outlined, tr.systemPrompt),
         ]),
         _group(_Group.devices, Icons.devices_rounded, tr.drawerDevices, [
           _link(MenuAction.wirelessDebug, Icons.usb_rounded, tr.wirelessDebug),

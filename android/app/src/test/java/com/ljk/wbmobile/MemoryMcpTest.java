@@ -53,8 +53,6 @@ public class MemoryMcpTest {
     }
 
     @Test public void launchInstructionsFollowSwitchEvenWithoutPicks() throws Exception {
-        assertEquals("", MemoryMcp.launchArgs(false));
-        assertTrue(MemoryMcp.launchArgs(true).contains("--append-system-prompt"));
         assertTrue(MemoryMcp.SYSTEM.contains("wb_memory"));
         assertTrue(MemoryMcp.SYSTEM.contains("MEMORY.md"));
         assertTrue(MemoryMcp.SYSTEM.contains("待确认"));

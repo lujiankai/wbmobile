@@ -1,6 +1,7 @@
 package com.ljk.wbmobile;
 
 import android.Manifest;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -87,6 +88,18 @@ public class MainActivity extends FlutterActivity {
     protected void onStart() {
         super.onStart();
         KeepAlive.setChatVisible(true);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 从系统设置/Shizuku 返回后，权限可能已经变化：刷新提示词文件里的环境段。
+        PromptManager.refreshAsync(getApplicationContext());
+        try {
+            PlanHooks.ensure(getApplicationContext(), Engine.homeDir(getApplicationContext()),
+                    new java.io.File(getApplicationInfo().nativeLibraryDir, "libnode.so"));
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
@@ -236,6 +249,43 @@ public class MainActivity extends FlutterActivity {
             case "env":
                 result.success(env());
                 return;
+            case "promptState": {
+                final Context app = getApplicationContext();
+                new Thread(() -> {
+                    try {
+                        String out = PromptManager.stateJson(app);
+                        runOnUiThread(() -> result.success(out));
+                    } catch (Throwable th) {
+                        runOnUiThread(() -> result.error("PROMPT_STATE", String.valueOf(th.getMessage()), null));
+                    }
+                }, "wb-prompt-state").start();
+                return;
+            }
+            case "promptSave": {
+                final Context app = getApplicationContext();
+                final String cfg = call.argument("config");
+                new Thread(() -> {
+                    try {
+                        String out = PromptManager.saveConfigJson(app, cfg);
+                        runOnUiThread(() -> result.success(out));
+                    } catch (Throwable th) {
+                        runOnUiThread(() -> result.error("PROMPT_SAVE", String.valueOf(th.getMessage()), null));
+                    }
+                }, "wb-prompt-save").start();
+                return;
+            }
+            case "promptReset": {
+                final Context app = getApplicationContext();
+                new Thread(() -> {
+                    try {
+                        String out = PromptManager.resetDefault(app);
+                        runOnUiThread(() -> result.success(out));
+                    } catch (Throwable th) {
+                        runOnUiThread(() -> result.error("PROMPT_RESET", String.valueOf(th.getMessage()), null));
+                    }
+                }, "wb-prompt-reset").start();
+                return;
+            }
             case "permStatus": {
                 Map<String, Object> m = new HashMap<>();
                 m.put("storage", granted(Manifest.permission.READ_EXTERNAL_STORAGE)

@@ -27,6 +27,7 @@ final class Engine {
     private static final String[][] LIBS = {new String[]{"libz_1.so", "libz.so.1"}, new String[]{"libcares.so", "libcares.so"}, new String[]{"libsqlite3.so", "libsqlite3.so"}, new String[]{"libffi.so", "libffi.so"}, new String[]{"libcrypto_3.so", "libcrypto.so.3"}, new String[]{"libssl_3.so", "libssl.so.3"}, new String[]{"libicui18n_78.so", "libicui18n.so.78"}, new String[]{"libicuuc_78.so", "libicuuc.so.78"}, new String[]{"libicudata_78.so", "libicudata.so.78"}, new String[]{"libcxx_shared.so", "libc++_shared.so"}};
     private static volatile boolean guardOn = false;
     private static volatile long lastStopAt = 0;
+    private static volatile String cwdCache;
 
     private Engine() {
     }
@@ -148,6 +149,12 @@ final class Engine {
             lastError = null;
             String password = password(context);
             removeLegacyPasswords(context);
+            // 即使引擎已在运行，也确保计划确认钩子已就位（下次引擎读取设置时生效）。
+            try {
+                PlanHooks.ensure(context, homeDir(context),
+                        new File(context.getApplicationInfo().nativeLibraryDir, "libnode.so"));
+            } catch (Throwable ignored) {
+            }
             if (ours(password)) {
                 return password(context);
             }
@@ -186,6 +193,10 @@ final class Engine {
                     return null;
                 }
                 boolean useMemory = memoryEnabled(context);
+                // 启动前按当前环境/预设/记忆开关写入分层系统提示词文件；
+                // 引擎通过 --system-prompt-file 读取，且每次模型请求会重新读文件。
+                PromptManager.syncForEngineStart(context, home, useMemory);
+                PlanHooks.ensure(context, home, file);
                 ProcessBuilder launch = new ProcessBuilder("/system/bin/sh", "-c",
                         buildScript(context, home, file, file2, useMemory));
                 launch.redirectErrorStream(true);
@@ -285,7 +296,7 @@ final class Engine {
         sb.append("cd /sdcard 2>/dev/null || cd /\n");
         sb.append("NOHUP=nohup; command -v nohup >/dev/null 2>&1 || NOHUP=\n");
         sb.append("$NOHUP '").append(file2.getAbsolutePath()).append("' ").append("'").append(file3.getAbsolutePath()).append("' ").append("--serve --host 127.0.0.1 --port ").append(PORT).append(" --auth password")
-                .append(MemoryMcp.launchArgs(useMemory)).append(" >/dev/null 2>&1 &\n");
+                .append(PromptManager.launchArgs(file)).append(" >/dev/null 2>&1 &\n");
         sb.append("pid=$!\n");
         sb.append("sleep 1\n");
         sb.append("if kill -0 $pid 2>/dev/null; then\n");
@@ -318,6 +329,36 @@ final class Engine {
                 }
             }
         }
+    }
+
+    /** 引擎启动脚本执行 `cd /sdcard 2>/dev/null || cd /`，这里用同样规则取实际工作目录（缓存）。 */
+    static String engineCwd(Context context) {
+        String cached = cwdCache;
+        if (cached != null && !cached.isEmpty()) return cached;
+        String result = "/sdcard";
+        Process p = null;
+        try {
+            p = new ProcessBuilder("/system/bin/sh", "-c", "cd /sdcard 2>/dev/null && pwd || (cd / && pwd)")
+                    .redirectErrorStream(true).start();
+            if (p.waitFor(800, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                InputStream in = p.getInputStream();
+                byte[] buf = new byte[512];
+                int n;
+                while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                String out = new String(bos.toByteArray(), "UTF-8").trim();
+                if (out.startsWith("/") && out.length() < 256 && out.indexOf('\n') < 0) result = out;
+            } else {
+                p.destroy();
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (p != null) {
+                try { p.destroy(); } catch (Throwable ignored) {}
+            }
+        }
+        cwdCache = result;
+        return result;
     }
 
     static void stop(Context context) {

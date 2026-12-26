@@ -18,6 +18,7 @@ import 'wb/memory_ui.dart';
 import 'wb/native_messages.dart';
 import 'wb/permission.dart';
 import 'wb/press_scale.dart';
+import 'wb/prompt_ui.dart';
 import 'wb/question_dialog.dart';
 import 'wb/questions.dart';
 import 'wb/rest.dart';
@@ -2717,6 +2718,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             if (!_ready) throw StateError(tr.chatNotReconnected);
           },
         ));
+      case MenuAction.systemPrompt:
+        await wbSheet(context, tr.systemPrompt, const PromptPanel());
       case MenuAction.runtime:
         await wbSheet(context, tr.runtime, EnvPanel(
           env: _env,

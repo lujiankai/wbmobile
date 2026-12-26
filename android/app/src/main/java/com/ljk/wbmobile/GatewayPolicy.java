@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 
 final class GatewayPolicy {
     enum Route { STATIC, OPENAI, EXEC, MCP, MEMORY_MCP, PROXY, CONFIG, CONNECTORS, ADB, VSCREEN,
-        ENV, SKILLS, PLUGINS, DIAG, ATTACH, MEMORY, EXPMEM, UNKNOWN }
+        ENV, SKILLS, PLUGINS, DIAG, ATTACH, MEMORY, EXPMEM, PLAN_GATE, UNKNOWN }
 
     private static final Pattern STATIC = Pattern.compile(
             "/(?:index\\.html|app\\.js|style\\.css|sw\\.js|manifest\\.webmanifest|icon\\.svg|icon-(?:192|512)\\.png)?");
@@ -63,6 +63,7 @@ final class GatewayPolicy {
             case "/_attach": return Route.ATTACH;
             case "/_memory": return Route.MEMORY;
             case "/_exp_report": return Route.EXPMEM;
+            case "/_plan_gate": return Route.PLAN_GATE;
             case "/_env": case "/_env/mode": case "/_env/root": case "/_env/shizuku":
             case "/_env/shizuku-open": case "/_env/allfiles": case "/_env/restart":
                 return Route.ENV;
@@ -110,6 +111,7 @@ final class GatewayPolicy {
                         && matches(openai, auth.substring(7).trim()) ? 0 : 401;
             case EXEC: return matches(exec, key) ? 0 : 403;
             case EXPMEM: return matches(exec, key) ? 0 : 403;
+            case PLAN_GATE: return matches(exec, key) ? 0 : 403;
             case MCP: return matches(mcp, key) ? 0 : 401;
             case MEMORY_MCP: return matches(memoryMcp, key) ? 0 : 401;
             case UNKNOWN: return 404;

@@ -34,7 +34,8 @@ public final class Priv {
     private static volatile String suPath;
     private static final String[] SU_CANDIDATES = {"/product/bin/su", "/debug_ramdisk/su", "/system/bin/su", "/system/xbin/su", "/sbin/su", "/data/adb/ksu/bin/su", "/data/adb/ap/bin/su", "su"};
     private static int cachedLevel = -1;
-    private static int cachedUid = -1;
+    private static volatile long rootCheckedAt = 0;
+    private static volatile boolean rootCached = false;
 
     private Priv() {
     }
@@ -64,7 +65,7 @@ public final class Priv {
     static void setMode(Context context, String str) {
         sp(context).edit().putString(K_MODE, str).commit();
         cachedLevel = -1;
-        cachedUid = -1;
+        rootCheckedAt = 0;
     }
 
     static int level(Context context) {
@@ -73,7 +74,6 @@ public final class Priv {
         }
         int detect = detect(context);
         cachedLevel = detect;
-        cachedUid = -1;
         return detect;
     }
 
@@ -85,12 +85,21 @@ public final class Priv {
     }
 
     static int uid(Context context) {
-        if (cachedUid >= 0) {
-            return cachedUid;
+        return uidFor(level(context));
+    }
+
+    /** 当前实际通道执行命令时的 uid（应用自身返回本应用 uid）。 */
+    static int uidFor(int level) {
+        switch (level) {
+            case ROOT:
+            case SHIZUKU_ROOT:
+                return 0;
+            case ADB:
+            case SHIZUKU_SHELL:
+                return 2000;
+            default:
+                return android.os.Process.myUid();
         }
-        int level = level(context);
-        cachedUid = (level == ROOT || level == SHIZUKU_ROOT) ? APP : (level == ADB ? 2000 : android.os.Process.myUid());
-        return cachedUid;
     }
 
     static int shizukuUid() {
@@ -150,16 +159,29 @@ public final class Priv {
     /** 缓存失效：特权通道状态变了（root 拿到了、ADB 连上/断开）时调 */
     public static void reset() {
         cachedLevel = -1;
-        cachedUid = -1;
     }
 
     static boolean probeRoot() {
+        return probeRoot(false);
+    }
+
+    /** force=true 用于「启用 root」或显式重试：清掉 su 路径缓存并立即探测。 */
+    static boolean probeRoot(boolean force) {
+        long now = System.currentTimeMillis();
+        if (!force && now - rootCheckedAt < 8000) {
+            return rootCached;
+        }
+        if (force) suPath = null;
         String findSu = findSu();
+        boolean ok = false;
         if (findSu == null) {
             Log.w(TAG, "没找到可用的 su");
-            return false;
+        } else {
+            ok = probeWith(findSu);
         }
-        return probeWith(findSu);
+        rootCached = ok;
+        rootCheckedAt = now;
+        return ok;
     }
 
     private static String findSu() {
@@ -228,7 +250,7 @@ public final class Priv {
     }
 
     static boolean enableRoot(Context context) {
-        boolean probeRoot = probeRoot();
+        boolean probeRoot = probeRoot(true);
         sp(context).edit().putBoolean(K_ROOT_OK, probeRoot).commit();
         if (probeRoot) {
             setMode(context, "root");
@@ -305,15 +327,9 @@ public final class Priv {
         return probeRoot();
     }
 
-    /** 带 Context 的版本：把无线 ADB 也算作特权通道 */
+    /** 当前按启动方式实际可用的特权通道（与命令执行、面板一致）。 */
     static boolean hasPrivileged(Context context) {
-        if (shizukuAlive() && shizukuGranted()) {
-            return true;
-        }
-        if (probeRoot()) {
-            return true;
-        }
-        return adbConnected(context);
+        return level(context) != APP;
     }
 
     static boolean adbConnected(Context context) {
@@ -338,104 +354,48 @@ public final class Priv {
     }
 
     static Process execPriv(Context context, String str) throws Exception {
-        if (shizukuAlive() && shizukuGranted()) {
-            return shizukuExec(str, null);
-        }
-        if (probeRoot()) {
-            ProcessBuilder processBuilder = new ProcessBuilder((suPath == null || suPath.isEmpty()) ? "su" : suPath, "-c", str);
-            processBuilder.redirectErrorStream(true);
-            return processBuilder.start();
-        }
-        // 无线 ADB：没有 root / Shizuku 时的特权来源（uid 2000 shell）
-        if (adbConnected(context)) {
-            return AdbDaemon.get(context).exec(str);
-        }
-        return exec(context, str, null);
+        return dispatch(context, level(context), str, null);
     }
 
-    /**
-     * 需要 shell/system 域权限的操作走这个入口。
-     *
-     * ★ 通道顺序：**root → 无线 ADB → Shizuku → 应用自身**。
-     *   和 execPriv 的区别是把 Shizuku 从最前面挪到第三位：
-     *   Magisk root(u:r:magisk) 与无线 ADB(u:r:shell) 实测都能起 app_process 并建屏；
-     *   Shizuku 的进程是 uid 2000 + u:r:shell 域，权限与 adb shell 相同，
-     *   同样可以起（但要保证后台进程用 setsid 脱离，否则父进程退出就被回收）。
-     *   根目录下的应用自身身份起不了 app_process —— 那就明确报错。
-     */
+    /** 需要 shell/system 域权限的操作：所有入口统一按 level()（受启动方式约束）选择实际通道。 */
     static Process execSystem(Context context, String str) throws Exception {
-        if (probeRoot()) {
-            ProcessBuilder processBuilder = new ProcessBuilder((suPath == null || suPath.isEmpty()) ? "su" : suPath, "-c", str);
-            processBuilder.redirectErrorStream(true);
-            return processBuilder.start();
-        }
-        // 无线 ADB：uid 2000 的 shell 域，同样能建 display
-        if (adbConnected(context)) {
-            return AdbDaemon.get(context).exec(str);
-        }
-        // Shizuku：也是 shell 域，权限与 adb shell 一致
-        if (shizukuAlive() && shizukuGranted()) {
-            return shizukuExec(str, null);
-        }
-        // 落到应用自身：只能做不依赖特权的事
-        ProcessBuilder processBuilder2 = new ProcessBuilder("/system/bin/sh", "-c", str);
-        processBuilder2.redirectErrorStream(true);
-        return processBuilder2.start();
+        return dispatch(context, level(context), str, null);
     }
 
-    /**
-     * 有没有能撑住**长驻进程**的通道（root / 无线 ADB）。
-     *
-     * ★ Shizuku 两种模式（root / shell）都能起虚拟屏 ——
-     *   它的域和权限与 adb shell 一样（uid 2000 + u:r:shell），
-     *   执行 app_process、建 VirtualDisplay 都没问题。
-     *   之前起不来是因为常驻进程没扛住 SIGHUP：setsid 只脱离会话，不忽略 SIGHUP，
-     *   父进程退出时子进程会被收走。命令里补 nohup 就好了（照 dsh 的成熟做法）。
-     */
+    /** 是否有可用的非应用自身通道（受启动方式约束）；虚拟屏需要该条件。 */
     static boolean canSystem(Context context) {
-        try {
-            if (probeRoot()) return true;
-        } catch (Throwable ignored) {
-        }
-        if (adbConnected(context)) return true;
-        return shizukuAlive() && shizukuGranted();
+        return level(context) != APP;
     }
 
     static Process execShell(Context context, String str) throws Exception {
-        if (shizukuAlive() && shizukuGranted()) {
-            return shizukuExec(str, null);
-        }
-        if (probeRoot()) {
-            ProcessBuilder processBuilder = new ProcessBuilder((suPath == null || suPath.isEmpty()) ? "su" : suPath, "-c", str);
-            processBuilder.redirectErrorStream(true);
-            return processBuilder.start();
-        }
-        AdbDaemon adbDaemon = AdbDaemon.get(context);
-        if (adbDaemon.isConnected()) {
-            return adbDaemon.exec(str);
-        }
-        return exec(context, str, null);
+        return dispatch(context, level(context), str, null);
     }
 
     static Process exec(Context context, String str, File file) throws Exception {
-        int level = level(context);
-        if (level == ROOT) {
-            ProcessBuilder processBuilder = new ProcessBuilder((suPath == null || suPath.isEmpty()) ? "su" : suPath, "-c", str);
-            if (file != null) {
-                processBuilder.directory(file);
+        return dispatch(context, level(context), str, file);
+    }
+
+    /** 统一分发：面板显示的通道就是这里实际使用的通道。 */
+    private static Process dispatch(Context context, int level, String str, File file) throws Exception {
+        switch (level) {
+            case ROOT: {
+                ProcessBuilder pb = new ProcessBuilder((suPath == null || suPath.isEmpty()) ? "su" : suPath, "-c", str);
+                if (file != null) pb.directory(file);
+                pb.redirectErrorStream(true);
+                return pb.start();
             }
-            processBuilder.redirectErrorStream(true);
-            return processBuilder.start();
+            case SHIZUKU_ROOT:
+            case SHIZUKU_SHELL:
+                return shizukuExec(str, file);
+            case ADB:
+                return AdbDaemon.get(context).exec(str);
+            default: {
+                ProcessBuilder pb = new ProcessBuilder("/system/bin/sh", "-c", str);
+                if (file != null) pb.directory(file);
+                pb.redirectErrorStream(true);
+                return pb.start();
+            }
         }
-        if (level == SHIZUKU_ROOT) {
-            return shizukuExec(str, file);
-        }
-        ProcessBuilder processBuilder2 = new ProcessBuilder("/system/bin/sh", "-c", str);
-        if (file != null) {
-            processBuilder2.directory(file);
-        }
-        processBuilder2.redirectErrorStream(true);
-        return processBuilder2.start();
     }
 
     /**
@@ -526,18 +486,15 @@ public final class Priv {
     }
 
     static Process execHighest(Context context, String str) throws Exception {
-        if (shizukuAlive() && shizukuGranted()) {
-            return shizukuExec(str, null);
+        return dispatch(context, level(context), str, null);
+    }
+
+    static String adbState(Context context) {
+        try {
+            return AdbDaemon.get(context).stateName();
+        } catch (Throwable th) {
+            return "";
         }
-        if (probeRoot()) {
-            ProcessBuilder processBuilder = new ProcessBuilder((suPath == null || suPath.isEmpty()) ? "su" : suPath, "-c", str);
-            processBuilder.redirectErrorStream(true);
-            return processBuilder.start();
-        }
-        if (adbConnected(context)) {
-            return AdbDaemon.get(context).exec(str);
-        }
-        return exec(context, str, null);
     }
 
     static boolean allFiles() {

@@ -24,10 +24,6 @@ final class MemoryMcp {
         return installed || tools.gen == announcedGeneration ? null : SYSTEM;
     }
 
-    static String launchArgs(boolean enabled) {
-        return enabled ? " --append-system-prompt '" + SYSTEM.replace("'", "'\\''") + "'" : "";
-    }
-
     static void register(JSONArray servers, int port, String key) throws Exception {
         if (port < 1 || port > 65535 || key == null || key.isEmpty()) return;
         servers.put(new JSONObject().put("type", "http").put("name", "wb_memory")
