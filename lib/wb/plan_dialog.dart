@@ -1,237 +1,344 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
-
 import 'language.dart';
 import 'questions.dart';
 import 'theme.dart';
 
 typedef PlanSend = Future<void> Function(Map<String, dynamic> answers);
 
-/// 独立的计划确认卡。决定只能由本地化按钮提交固定值，自由输入只作为调整原文发送。
-class PlanDialog extends StatefulWidget {
-  const PlanDialog({super.key, required this.question, required this.send});
+class PlanDraft {
+  bool readOnly;
+  String dir = '',
+      calls = '0',
+      credits = '0',
+      failures = '2',
+      idle = '90',
+      adjustment = '';
+  bool adjusting = false;
+  PlanDraft({this.readOnly = false});
 
+  static bool suggestsReadOnly(String text) => RegExp(
+    r'只读|仅读|仅查看|不修改|不要修改|read[ -]only|読み取りのみ|읽기 전용',
+    caseSensitive: false,
+  ).hasMatch(text);
+
+  Map<String, dynamic>? limits() {
+    final n = int.tryParse(calls),
+        f = int.tryParse(failures),
+        seconds = int.tryParse(idle);
+    final c = double.tryParse(credits);
+    if (n == null ||
+        n < 0 ||
+        n > 100000 ||
+        f == null ||
+        f < 1 ||
+        f > 99 ||
+        seconds == null ||
+        seconds < 0 ||
+        seconds > 86400 ||
+        c == null ||
+        !c.isFinite ||
+        c < 0 ||
+        (readOnly &&
+            dir.trim().isNotEmpty &&
+            (!dir.trim().startsWith('/') || dir.length > 4096))) {
+      return null;
+    }
+    return {
+      if (readOnly) 'readOnly': true,
+      if (readOnly && dir.trim().isNotEmpty) 'dir': dir.trim(),
+      if (n > 0) 'maxTools': n,
+      if (c > 0) 'maxCredits': c,
+      if (f != 2) 'maxFailures': f,
+      if (seconds != 90) 'idleSeconds': seconds,
+    };
+  }
+}
+
+class PlanDialog extends StatefulWidget {
+  const PlanDialog({
+    super.key,
+    required this.question,
+    required this.send,
+    this.draft,
+    this.stop,
+    this.hide,
+  });
   final AskQuestion question;
   final PlanSend send;
-
+  final PlanDraft? draft;
+  final VoidCallback? stop;
+  final VoidCallback? hide;
   @override
   State<PlanDialog> createState() => _PlanDialogState();
 }
 
 class _PlanDialogState extends State<PlanDialog> {
-  static const _kApprove = 'wb:plan:approve';
-  static const _kDelegate = 'wb:plan:delegate';
-  static const _kPause = 'wb:plan:pause';
-  static const _kAdjust = 'wb:plan:adjust';
+  late final draft =
+      widget.draft ??
+      PlanDraft(readOnly: PlanDraft.suggestsReadOnly(widget.question.text));
+  bool sending = false, failed = false, invalid = false;
+  bool expanded = false;
 
-  final _adjust = TextEditingController();
-  bool _sent = false;
-  bool _adjusting = false;
-  bool _failed = false;
-
-  @override
-  void dispose() {
-    _adjust.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit(String value) async {
-    if (_sent) return;
+  Future<void> submit(String value) async {
+    if (sending) return;
+    if (value == 'wb:plan:approve' || value == 'wb:plan:delegate') {
+      final settings = draft.limits();
+      if (settings == null) {
+        setState(() {
+          invalid = true;
+          expanded = true;
+        });
+        return;
+      }
+      if (settings.isNotEmpty) value += '\n${jsonEncode(settings)}';
+    }
     setState(() {
-      _sent = true;
-      _failed = false;
+      sending = true;
+      failed = false;
+      invalid = false;
     });
     try {
-      await widget.send(<String, dynamic>{widget.question.id: value});
+      await widget.send({widget.question.id: value});
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         Navigator.of(context).pop();
       }
     } catch (_) {
       if (mounted) {
         setState(() {
-          _sent = false;
-          _failed = true;
+          sending = false;
+          failed = true;
         });
       }
     }
   }
 
-  Widget _button(String label, VoidCallback? onTap, {bool primary = false}) {
-    final child = Text(label, style: const TextStyle(fontSize: 13));
-    if (primary) {
-      return FilledButton(
-        onPressed: _sent ? null : onTap,
-        style: FilledButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          minimumSize: const Size(0, 40),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-        ),
-        child: child,
-      );
-    }
-    return OutlinedButton(
-      onPressed: _sent ? null : onTap,
-      style: OutlinedButton.styleFrom(
-        foregroundColor: Wb.text,
-        side: BorderSide(color: Wb.line),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        minimumSize: const Size(0, 40),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+  Widget field(
+    String label,
+    String value,
+    ValueChanged<String> change, {
+    bool path = false,
+  }) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: TextFormField(
+      key: ValueKey(label),
+      initialValue: value,
+      enabled: !sending,
+      keyboardType: path
+          ? TextInputType.text
+          : const TextInputType.numberWithOptions(decimal: true),
+      onChanged: change,
+      decoration: InputDecoration(
+        labelText: label,
+        isDense: true,
+        border: const OutlineInputBorder(),
       ),
-      child: child,
-    );
-  }
+    ),
+  );
+
+  Widget limits() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      SwitchListTile.adaptive(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        title: Text(tr.planReadOnly),
+        value: draft.readOnly,
+        onChanged: sending ? null : (v) => setState(() => draft.readOnly = v),
+      ),
+      if (draft.readOnly) ...[
+        Text(tr.planReadHint, style: TextStyle(color: Wb.dim, fontSize: 12)),
+        field(tr.planDir, draft.dir, (s) => draft.dir = s, path: true),
+      ],
+      field(tr.planCallCap, draft.calls, (s) => draft.calls = s),
+      field(tr.planCreditCap, draft.credits, (s) => draft.credits = s),
+      field(tr.planFailureCap, draft.failures, (s) => draft.failures = s),
+      field(tr.planIdleCap, draft.idle, (s) => draft.idle = s),
+      const SizedBox(height: 8),
+      Text(tr.planBudgetHint, style: TextStyle(color: Wb.dim, fontSize: 12)),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
-    final q = widget.question;
-    final plan = q.text.trim().isEmpty ? tr.planCardTitle : q.text.trim();
-    return PopScope(
-      canPop: false,
-      child: AlertDialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        scrollable: true,
-        backgroundColor: Wb.surface,
-        titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-        title: Row(
-          children: [
-            Icon(Icons.fact_check_outlined, color: Wb.accent, size: 20),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                tr.planCardTitle,
-                style: TextStyle(
-                  color: Wb.text,
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+    final lang = tr;
+    final blank = draft.adjustment.trim().isEmpty;
+    final editing = draft.adjusting;
+    final typing = editing && MediaQuery.viewInsetsOf(context).bottom > 0;
+    final short =
+        MediaQuery.sizeOf(context).height -
+            MediaQuery.viewInsetsOf(context).bottom <
+        350;
+    final controls = Wrap(
+      spacing: 6,
+      runSpacing: 3,
+      alignment: WrapAlignment.end,
+      children: [
+        if (widget.stop != null && (failed || sending))
+          TextButton(
+            onPressed: widget.stop,
+            child: Text(lang.planStopNow, style: TextStyle(color: Wb.err)),
+          ),
+        if (!sending) ...[
+          OutlinedButton(
+            onPressed: () => submit('wb:plan:pause'),
+            child: Text(lang.planPause),
+          ),
+          if (editing) ...[
+            TextButton(
+              onPressed: () => setState(() => draft.adjusting = false),
+              child: Text(lang.cancel),
+            ),
+            FilledButton(
+              onPressed: blank
+                  ? null
+                  : () => submit(
+                      'wb:plan:adjust\n${draft.adjustment.replaceAll('\r\n', '\n')}',
+                    ),
+              child: Text(lang.planSubmitAdjust),
+            ),
+          ] else ...[
+            OutlinedButton(
+              onPressed: () => setState(() => draft.adjusting = true),
+              child: Text(lang.planAdjust),
+            ),
+            OutlinedButton(
+              onPressed: () => submit('wb:plan:delegate'),
+              child: Text(lang.planDelegate),
+            ),
+            FilledButton(
+              onPressed: () => submit('wb:plan:approve'),
+              child: Text(lang.planApprove),
             ),
           ],
-        ),
-        contentPadding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
-        content: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * .52,
-          ),
-          child: SingleChildScrollView(
+        ],
+      ],
+    );
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !sending) widget.hide?.call();
+      },
+      child: Dialog(
+        backgroundColor: Wb.surface,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 500),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  width: double.maxFinite,
-                  padding: const EdgeInsets.all(11),
-                  decoration: BoxDecoration(
-                    color: Wb.surfaceHi,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Wb.line),
-                  ),
-                  child: SelectableText(
-                    plan,
-                    style: TextStyle(
-                      color: Wb.text,
-                      fontSize: 12.5,
-                      height: 1.55,
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.fact_check_outlined,
+                              color: Wb.accent,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                lang.planCardTitle,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  color: Wb.text,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            if (widget.hide != null)
+                              IconButton(
+                                tooltip: lang.planHide,
+                                onPressed: sending ? null : widget.hide,
+                                icon: const Icon(Icons.expand_more),
+                              ),
+                          ],
+                        ),
+                        if (!typing)
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Wb.surfaceHi,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: SelectableText(
+                              widget.question.text.trim(),
+                              style: TextStyle(
+                                color: Wb.text,
+                                fontSize: 13,
+                                height: 1.5,
+                              ),
+                            ),
+                          ),
+                        if (editing)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: TextFormField(
+                              key: const ValueKey('plan-adjustment'),
+                              initialValue: draft.adjustment,
+                              autofocus: true,
+                              enabled: !sending,
+                              minLines: 2,
+                              maxLines: typing ? 3 : 5,
+                              maxLength: 2000,
+                              onChanged: (value) =>
+                                  setState(() => draft.adjustment = value),
+                              decoration: InputDecoration(
+                                hintText: lang.planAdjustHint,
+                                border: const OutlineInputBorder(),
+                                counterText: '',
+                              ),
+                            ),
+                          )
+                        else ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            lang.planNote,
+                            style: TextStyle(color: Wb.dim, fontSize: 12),
+                          ),
+                          TextButton.icon(
+                            onPressed: sending
+                                ? null
+                                : () => setState(() => expanded = !expanded),
+                            icon: Icon(
+                              expanded ? Icons.expand_less : Icons.tune,
+                              size: 18,
+                            ),
+                            label: Text(
+                              draft.readOnly
+                                  ? '${lang.planLimits} · ${lang.planReadOnly}'
+                                  : lang.planLimits,
+                            ),
+                          ),
+                          if (expanded) limits(),
+                        ],
+                        if (short) controls,
+                      ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  tr.planNote,
-                  style: TextStyle(color: Wb.dim, fontSize: 11, height: 1.45),
-                ),
-                if (_adjusting) ...[
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _adjust,
-                    autofocus: true,
-                    enabled: !_sent,
-                    minLines: 2,
-                    maxLines: 5,
-                    maxLength: 2000,
-                    style: TextStyle(
-                      color: Wb.text,
-                      fontSize: 12.5,
-                      height: 1.45,
-                    ),
-                    decoration: InputDecoration(
-                      hintText: tr.planAdjustHint,
-                      hintStyle: TextStyle(color: Wb.dim, fontSize: 12),
-                      counterText: '',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      isDense: true,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: FilledButton(
-                      onPressed: _sent
-                          ? null
-                          : () {
-                              final text = _adjust.text.replaceAll(
-                                '\r\n',
-                                '\n',
-                              );
-                              _submit(
-                                text.trim().isEmpty
-                                    ? _kAdjust
-                                    : '$_kAdjust\n$text',
-                              );
-                            },
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 9,
-                        ),
-                        minimumSize: const Size(0, 38),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      child: Text(
-                        tr.planSubmitAdjust,
-                        style: const TextStyle(fontSize: 12.5),
-                      ),
-                    ),
-                  ),
+                if (sending) ...[
+                  const LinearProgressIndicator(),
+                  Text(lang.planSending),
                 ],
-                if (_failed) ...[
-                  const SizedBox(height: 8),
+                if (failed || invalid)
                   Text(
-                    tr.planSendFailed,
-                    style: TextStyle(color: Wb.err, fontSize: 11.5),
+                    failed ? lang.planSendFailed : lang.planInvalid,
+                    style: TextStyle(color: Wb.err, fontSize: 12),
                   ),
-                ],
+                if (!short) controls,
               ],
             ),
           ),
         ),
-        actionsPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-        actions: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            alignment: WrapAlignment.end,
-            children: [
-              _button(tr.planPause, () => _submit(_kPause)),
-              if (_adjusting)
-                _button(tr.cancel, () => setState(() => _adjusting = false))
-              else ...[
-                _button(tr.planAdjust, () => setState(() => _adjusting = true)),
-                _button(tr.planDelegate, () => _submit(_kDelegate)),
-                _button(
-                  tr.planApprove,
-                  () => _submit(_kApprove),
-                  primary: true,
-                ),
-              ],
-            ],
-          ),
-        ],
       ),
     );
   }

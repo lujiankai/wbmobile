@@ -55,9 +55,25 @@ final class PlanGate {
         int approvedVersion = -1;
         /** 当前任务代待回答的计划提问：callId -> planVersion。 */
         final LinkedHashMap<String, Integer> pendingPlans = new LinkedHashMap<>();
-        /** 已批准任务内连续失败的工具次数；任何一次成功都会重置。 */
+        /** 同一工具和目标连续失败的次数，工具发现成功不算实际进展。 */
         int consecutiveFailures = 0;
-        final LinkedHashSet<String> activeCalls = new LinkedHashSet<>();
+        final LinkedHashMap<String, String> activeCalls = new LinkedHashMap<>();
+        String lastFailure = "", hold = "", directory = "";
+        boolean readOnly;
+        int maxTools, usedTools, maxFailures = 2;
+        double maxCredits, usedCredits;
+        long lastActivity;
+        int idleSeconds;
+
+        void clearLimits() {
+            readOnly = false;
+            directory = "";
+            maxTools = usedTools = idleSeconds = 0;
+            maxFailures = 2;
+            maxCredits = usedCredits = 0;
+            hold = lastFailure = "";
+            consecutiveFailures = 0;
+        }
     }
 
     private static final int MAX_SESSIONS = 32;
@@ -168,7 +184,8 @@ final class PlanGate {
         st.generation++;
         st.activeCalls.clear();
         st.pendingPlans.clear();
-        if (isContinuationExact(t)) {
+        if (isContinuationExact(t) && st.hold.isEmpty() && !st.readOnly && st.maxTools == 0
+                && st.maxCredits == 0 && st.maxFailures == 2 && st.idleSeconds == 90) {
             if (st.phase == Phase.PAUSED) {
                 st.phase = Phase.WAITING;
                 st.guidance = "";
@@ -182,6 +199,7 @@ final class PlanGate {
         }
         st.guidance = "";
         st.phase = Phase.WAITING;
+        st.clearLimits();
         st.approvedVersion = -1;
         st.planVersion++;
         st.consecutiveFailures = 0;
@@ -232,6 +250,13 @@ final class PlanGate {
             }
             return;
         }
+        if (TOKEN_APPROVE.equals(token) || TOKEN_DELEGATE.equals(token)) {
+            if (!applyLimits(st, raw)) {
+                pause(sid);
+                return;
+            }
+            st.lastActivity = System.currentTimeMillis();
+        }
         if (TOKEN_APPROVE.equals(token)) {
             st.phase = Phase.APPROVED;
             st.approvedVersion = ver;
@@ -250,6 +275,107 @@ final class PlanGate {
             String text = adjustText(answers);
             st.guidance = text.length() > 400 ? text.substring(0, 400) : text;
         }
+    }
+
+    // Only report success to the plan UI after both the engine and the current gate accepted it.
+    static synchronized void acceptReply(String sid, JSONObject payload, boolean card) {
+        if (!card) return;
+        if (!pending(sid, payload.optString("toolCallId"))) throw new IllegalStateException("计划已过期");
+        String token = decisionToken(payload.opt("answers"));
+        onQuestionResolved(sid, payload);
+        State st = STATES.get(clean(sid));
+        if (st == null || token == null || !st.pendingPlans.isEmpty()
+                || (TOKEN_APPROVE.equals(token) && st.phase != Phase.APPROVED)
+                || (TOKEN_DELEGATE.equals(token) && st.phase != Phase.DELEGATED)
+                || (TOKEN_ADJUST.equals(token) && st.phase != Phase.ADJUST)
+                || (TOKEN_PAUSE.equals(token) && st.phase != Phase.PAUSED))
+            throw new IllegalStateException("计划决定未生效，请停止本轮后重新确认");
+        if (st.maxCredits > 0 && st.usedCredits >= st.maxCredits
+                && (st.phase == Phase.APPROVED || st.phase == Phase.DELEGATED)) limit(st, "credits");
+    }
+
+    private static boolean applyLimits(State st, String value) {
+        try {
+            int line = value.indexOf('\n');
+            JSONObject p = line < 0 ? new JSONObject() : new JSONObject(value.substring(line+1));
+            int calls = p.optInt("maxTools", 0), failures = p.optInt("maxFailures", 2);
+            double credits = p.optDouble("maxCredits", 0);
+            int idle = p.optInt("idleSeconds", 90);
+            String dir = clean(p.optString("dir", ""));
+            if (calls < 0 || failures < 1 || failures > 99 || !Double.isFinite(credits) || credits < 0
+                    || idle < 0 || (!dir.isEmpty() && !dir.startsWith("/"))) return false;
+            st.directory = dir.isEmpty() ? "" : new java.io.File(dir).getCanonicalPath();
+            st.readOnly = p.optBoolean("readOnly", false) || !dir.isEmpty();
+            st.maxTools = calls;
+            st.maxFailures = failures;
+            st.maxCredits = credits;
+            st.idleSeconds = idle;
+            st.hold = st.lastFailure = "";
+            return true;
+        } catch (Exception invalid) { return false; }
+    }
+
+    static synchronized boolean isDecision(Object answers) {
+        return decisionToken(answers) != null;
+    }
+
+    static synchronized boolean pending(String sid, String id) {
+        State st = STATES.get(clean(sid));
+        return st != null && st.pendingPlans.containsKey(clean(id));
+    }
+
+    private static boolean inScope(State st, String tool, String path) {
+        if (!st.readOnly) return true;
+        if (!Arrays.asList("Read", "Glob", "Grep", "LS").contains(tool)) return false;
+        if (st.directory.isEmpty()) return true;
+        if (path == null || path.length() > 4096 || !path.startsWith("/")) return false;
+        try {
+            String target = new java.io.File(path).getCanonicalPath();
+            return target.equals(st.directory) || st.directory.equals("/") || target.startsWith(st.directory + java.io.File.separator);
+        } catch (Exception e) { return false; }
+    }
+
+    private static String limit(State st, String reason) {
+        st.hold = reason;
+        st.phase = Phase.ADJUST;
+        st.approvedVersion = -1;
+        st.guidance = "应用已暂停后续工具，请报告卡点和建议（修改范围 / 换方法 / 停止），等待用户决定。";
+        return st.guidance;
+    }
+
+    static synchronized String hold(String sid) {
+        State st = STATES.get(clean(sid));
+        return st == null ? "" : st.hold;
+    }
+
+    static synchronized void usage(String sid, Object raw) {
+        State st = STATES.get(clean(sid));
+        if (st == null || raw == null) return;
+        double value = 0;
+        if (raw instanceof JSONObject) {
+            JSONObject m = (JSONObject) raw;
+            Iterator<String> keys = m.keys();
+            while (keys.hasNext()) value += m.optDouble(keys.next(), 0);
+        } else {
+            try { value = Double.parseDouble(raw.toString()); }
+            catch (NumberFormatException e) { return; }
+        }
+        if (Double.isFinite(value) && value >= 0) st.usedCredits = Math.max(value, st.usedCredits);
+        if (st.maxCredits > 0 && st.usedCredits >= st.maxCredits && st.hold.isEmpty()
+                && (st.phase == Phase.APPROVED || st.phase == Phase.DELEGATED)) limit(st, "credits");
+    }
+
+    static synchronized boolean idle(String sid, long now) {
+        State st = STATES.get(clean(sid));
+        if (st == null || st.idleSeconds == 0 || (st.phase != Phase.APPROVED && st.phase != Phase.DELEGATED)
+                || now - st.lastActivity < st.idleSeconds * 1000L) return false;
+        st.lastActivity = now;
+        return true;
+    }
+
+    static synchronized void progress(String sid) {
+        State st = STATES.get(clean(sid));
+        if (st != null) st.lastActivity = System.currentTimeMillis();
     }
 
     static synchronized String denyReason(String sessionId, String toolName) {
@@ -271,6 +397,10 @@ final class PlanGate {
      * @return null 表示放行；否则为拒绝原因（会作为工具结果返回给模型）。
      */
     static synchronized String denyReason(String sessionId, String toolName, String callId, boolean planFlag) {
+        return denyReason(sessionId, toolName, callId, planFlag, "");
+    }
+
+    static synchronized String denyReason(String sessionId, String toolName, String callId, boolean planFlag, String path) {
         String sid = clean(sessionId);
         String tool = clean(toolName);
         State st = sid.isEmpty() ? null : STATES.get(sid);
@@ -281,6 +411,8 @@ final class PlanGate {
             return "用户已暂停，停止派发工具和重复询问。请如实说明已完成的部分并等待新消息。";
         if ("AskUserQuestion".equals(tool)) {
             if (planFlag) {
+                if (!st.hold.isEmpty()) return "已达到预算，请等用户恢复任务。";
+                if (!st.pendingPlans.isEmpty()) return "已有待决定的计划，请等待，不要重复提交。";
                 if (!protectionReady) return "计划保护未就绪，已暂停工具调用。请点击重试后再继续。";
                 String cid = clean(callId);
                 if (cid.isEmpty()) {
@@ -310,14 +442,25 @@ final class PlanGate {
         switch (st.phase) {
             case APPROVED:
             case DELEGATED:
-                if (st.approvedVersion == st.planVersion && st.planVersion > 0) {
-                    if (!clean(callId).isEmpty()) {
-                        st.activeCalls.add(clean(callId));
-                        if (st.activeCalls.size() > 128) st.activeCalls.remove(st.activeCalls.iterator().next());
-                    }
-                    return null;
+                if (st.approvedVersion != st.planVersion || st.planVersion <= 0)
+                    return "计划批准已失效，请重新提交 WB_PLAN。";
+                if (!clean(callId).isEmpty() && st.activeCalls.containsKey(clean(callId)))
+                    return "重复工具调用，已阻止。";
+                if (!inScope(st, tool, path)) {
+                    st.phase = Phase.ADJUST;
+                    st.approvedVersion = -1;
+                    st.guidance = "超出只读工具或目录限制。请说明新增影响并用 WB_PLAN 重新确认。";
+                    return st.guidance;
                 }
-                return "之前的计划批准已失效（计划或范围已变化）。请重新提交 header=WB_PLAN 的简短计划并等待用户在计划卡上决定。";
+                if (st.maxCredits > 0 && st.usedCredits >= st.maxCredits) return limit(st,"credits");
+                if (st.maxTools > 0 && st.usedTools >= st.maxTools) return limit(st,"tools");
+                st.usedTools++;
+                st.lastActivity = System.currentTimeMillis();
+                if (!clean(callId).isEmpty()) {
+                    st.activeCalls.put(clean(callId), tool + "|" + clean(path));
+                    if (st.activeCalls.size() > 128) st.activeCalls.remove(st.activeCalls.keySet().iterator().next());
+                }
+                return null;
             case PAUSED:
                 return "用户已选择「先不做/暂停」。不要调用任何工具，也不要换个工具重试；"
                         + "请如实说明已经发生和尚未执行的操作，并等待用户新的指示。";
@@ -355,31 +498,38 @@ final class PlanGate {
     }
 
     static synchronized String onToolResult(String sessionId, String toolName, String callId, boolean failed) {
+        return onToolResult(sessionId, toolName, callId, failed, "");
+    }
+
+    static synchronized String onToolResult(String sessionId, String toolName, String callId, boolean failed, String category) {
         State st = STATES.get(clean(sessionId));
-        if (st == null || !st.activeCalls.remove(clean(callId))) return "";
-        return onToolResult(sessionId, toolName, failed);
+        if (st == null) return "";
+        String key = st.activeCalls.remove(clean(callId));
+        if (key == null) return "";
+        if (key.startsWith("PowerShell|")) key = "Bash|";
+        return recordResult(st, key + "|" + category, failed);
     }
 
     static synchronized String onToolResult(String sessionId, String toolName, boolean failed) {
-        String sid = clean(sessionId);
-        if (sid.isEmpty()) return "";
-        State st = STATES.get(sid);
-        if (st == null) return "";
+        State st = STATES.get(clean(sessionId));
+        return st == null ? "" : recordResult(st, toolName + "|", failed);
+    }
+
+    private static String recordResult(State st, String key, boolean failed) {
         if (st.phase != Phase.APPROVED && st.phase != Phase.DELEGATED) return "";
-        if (st.pendingPlans.size() > 0) return "";
+        if (key.startsWith("ToolSearch|") && !failed) return "";
+        st.lastActivity = System.currentTimeMillis();
         if (!failed) {
             st.consecutiveFailures = 0;
+            st.lastFailure = "";
             return "";
         }
-        st.consecutiveFailures++;
-        st.updatedAt = System.currentTimeMillis();
-        if (st.consecutiveFailures < 2) return "";
-        st.phase = Phase.ADJUST;
-        st.approvedVersion = -1;
-        st.guidance = "连续两次同类工具失败且没有新进展，已自动暂停后续工具";
-        return "已连续两次工具调用失败且没有新的有效结果，应用已暂停后续工具调用。"
-                + "请先停下来向用户报告：卡在哪里、已尝试哪些方法、失败证据、下一步建议"
-                + "（修改范围 / 换方法 / 停止），等待用户新的指示；不要换个命令继续重试。";
+        // Different scripts in the same shell are still one failing step.
+        if (key.startsWith("PowerShell|")) key = "Bash|";
+        if (!key.equals(st.lastFailure)) st.consecutiveFailures = 0;
+        st.lastFailure = key;
+        st.updatedAt = st.lastActivity;
+        return ++st.consecutiveFailures < st.maxFailures ? "" : limit(st, "failures");
     }
 
     static synchronized State stateFor(String sessionId) {
@@ -534,8 +684,8 @@ final class PlanGate {
         if (vals.size() != 1) return null;
         for (String v : vals) {
             String s = v.trim();
-            if (s.equals(TOKEN_APPROVE)) return TOKEN_APPROVE;
-            if (s.equals(TOKEN_DELEGATE)) return TOKEN_DELEGATE;
+            if (s.equals(TOKEN_APPROVE) || s.startsWith(TOKEN_APPROVE + "\n{")) return TOKEN_APPROVE;
+            if (s.equals(TOKEN_DELEGATE) || s.startsWith(TOKEN_DELEGATE + "\n{")) return TOKEN_DELEGATE;
             if (s.equals(TOKEN_PAUSE)) return TOKEN_PAUSE;
             if (s.equals(TOKEN_ADJUST) || s.startsWith(TOKEN_ADJUST + "\n") || s.startsWith(TOKEN_ADJUST + " ")) {
                 return TOKEN_ADJUST;

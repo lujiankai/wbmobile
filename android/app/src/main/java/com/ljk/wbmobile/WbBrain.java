@@ -29,6 +29,8 @@ public final class WbBrain {
      *   1 英文硬约束 + hy3   → 1/4（还会自己发起 Bash 工具调用）
      * 单个策略不稳，所以网关按顺序试多个策略 + 模型降级，取第一个成功的。
      */
+    public static final int STRATEGY_PLAIN = 4;
+    public static final int STRATEGY_OPTIONAL = 3;
     public static final int STRATEGY_CN = 0;
     public static final int STRATEGY_EN = 1;
     public static final int STRATEGY_FEWSHOT = 2;
@@ -80,14 +82,15 @@ public final class WbBrain {
                     + "Now answer in exactly the same way. Output ONLY the <function_calls> block, no explanation.\n";
 
     /** XML 格式说明 */
-    private static final String XML_FORMAT =
+    private static final String XML_EXAMPLE =
             "## Tool Call Format\n"
                     + "To call a tool, wrap it in <function_calls> tags:\n\n"
                     + "<function_calls>\n"
                     + "<invoke name=\"TOOL_NAME\">\n"
                     + "<parameter name=\"PARAM_NAME\">value</parameter>\n"
                     + "</invoke>\n"
-                    + "</function_calls>\n\n"
+                    + "</function_calls>\n\n";
+    private static final String XML_FORMAT = XML_EXAMPLE
                     + "Emit exactly one <function_calls> block per response. Write tool-call tags only inside the call.\n";
 
     /**
@@ -128,7 +131,7 @@ public final class WbBrain {
         }
 
         boolean hasTool = hasToolInfo(msgs, tools);
-        if (!hasTool) {
+        if (strategy == STRATEGY_PLAIN || !hasTool) {
             // ★ 没有工具信息 = 客户端只是想聊天。朴素透传即可，
             //   套上「## Task / XML 格式」那套结构反而会让引擎产出空回复。
             StringBuilder plain = new StringBuilder();
@@ -153,8 +156,10 @@ public final class WbBrain {
         //   结果只吐思考不出最终回复，网关这边一直读到超时 —— 这是 alpha44 起的回归根因。
         boolean injectXmlRules = !rendered.isEmpty() || mentionsTools(system.toString());
         if (injectXmlRules) {
-            sb.append(XML_FORMAT);
-            if (strategy == STRATEGY_EN) {
+            sb.append(strategy == STRATEGY_OPTIONAL ? XML_EXAMPLE : XML_FORMAT);
+            if (strategy == STRATEGY_OPTIONAL) {
+                sb.append("Use this format only for requested tool calls. Otherwise respond in plain text.\n");
+            } else if (strategy == STRATEGY_EN) {
                 sb.append(RULES_EN);
             } else if (strategy == STRATEGY_FEWSHOT) {
                 sb.append(RULES_FEWSHOT);
@@ -189,8 +194,8 @@ public final class WbBrain {
     static boolean mentionsTools(String system) {
         if (system == null) return false;
         String s = system.toLowerCase(Locale.ROOT);
-        return s.contains("function_calls") || s.contains("<invoke")
-                || s.contains("available tools") || s.contains("工具");
+        return s.contains("<function_calls>") || s.contains("<invoke ")
+                || s.contains("## available tools") || s.contains("<tools>");
     }
 
     /** 把 OpenAI 的 tools 数组渲染成人类可读的清单 */

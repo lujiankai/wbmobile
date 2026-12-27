@@ -630,6 +630,14 @@ void main() {
       await bridge.launch(tester);
       gateway().failStatus = true;
       await _send(tester, _draft);
+      expect(bridge.requests('acpPrompt'), isEmpty);
+      expect(find.text(tr.accountCheckFailed), findsOneWidget);
+      expect(_input(tester), _draft);
+      expect(bridge.session, 'original');
+      expect(gateway().logouts, 0);
+      gateway().failStatus = false;
+      await _send(tester, _draft);
+      expect(bridge.requests('acpPrompt'), hasLength(1));
       bridge.emit({'id': 1, 'error': {
         'code': -32000, 'message': 'Authentication required',
         'data': {'category': 'custom_model_auth'},
@@ -1180,6 +1188,74 @@ void main() {
     expect(find.text('允许一次'), findsNothing);
     expect(bridge.requests('acpReply'), isEmpty);
     expect(find.byTooltip('发送'), findsOneWidget);
+  });
+
+  testWidgets('收起计划保留调整，恢复后按当前只读范围批准，暂停后须重新确认', (tester) async {
+    final bridge = _Bridge();
+    await bridge.launch(tester);
+    await _send(tester, '只读查看报表');
+    bridge.emit({
+      'method': '_codebuddy.ai/question', 'id': 37,
+      'params': {
+        'sessionId': 'original', 'toolCallId': 'card', 'inputType': 'question',
+        'schema': {'questions': [{
+          'id': 'q', 'header': 'WB_PLAN', 'question': '查看报表文件',
+          'options': ['执行', '暂停'],
+        }]},
+      },
+    });
+    Future<void> frame() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pump();
+    }
+    await frame();
+    await tester.tap(find.text(tr.planAdjust));
+    await frame();
+    await tester.enterText(find.byType(TextField).last, '只看本周');
+    await frame();
+    await tester.binding.handlePopRoute();
+    await frame();
+    expect(bridge.requests('acpReply'), isEmpty);
+    await tester.tap(find.text(tr.planWaiting));
+    await frame();
+    expect(find.text('只看本周'), findsOneWidget);
+    await tester.tap(find.text(tr.cancel));
+    await frame();
+    await tester.tap(find.text(tr.planApprove));
+    await frame();
+    final reply = jsonDecode(bridge.requests('acpReply').single.arguments['result']);
+    expect(reply['_wbPlan'], true);
+    expect(reply['answers']['q'], 'wb:plan:approve\n{"readOnly":true}');
+    await tester.tap(find.byTooltip(tr.planProgress));
+    await frame();
+    expect(find.text('查看报表文件'), findsOneWidget);
+    await tester.tap(find.byTooltip(tr.planPauseRun));
+    await tester.pumpAndSettle();
+    expect(bridge.requests('acpCancel'), hasLength(1));
+    expect(find.text(tr.planResume), findsOneWidget);
+    await tester.tap(find.text(tr.planResume));
+    await frame();
+    expect(bridge.requests('acpPrompt'), hasLength(2));
+    expect(bridge.session, 'original');
+    bridge.emit({'id': 2, 'result': {'stopReason': 'end_turn'}});
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('预算通知保留暂停原因，空闲只提醒', (tester) async {
+    final bridge = _Bridge();
+    await bridge.launch(tester);
+    await _send(tester, '查看报表');
+    bridge.emit({'method': 'wb/planStatus', 'params': {'reason': 'idle'}});
+    await tester.pump();
+    expect(find.text(tr.planIdle), findsOneWidget);
+    bridge.emit({'method': 'wb/planStatus', 'params': {'reason': 'tools'}});
+    await tester.pump();
+    bridge.emit({'id': 1, 'result': {'stopReason': 'cancelled'}});
+    await tester.pumpAndSettle();
+    expect(find.text(tr.planHeldTools), findsOneWidget);
+    expect(find.text(tr.planResume), findsOneWidget);
+    expect(bridge.requests('acpPrompt'), hasLength(1));
   });
 
   testWidgets('自定义回答替换单选，未送达可重试，不污染下一条消息', (tester) async {

@@ -107,7 +107,8 @@ final class OpenAiHandler {
         String model = req.optString("model", "");
         boolean stream = req.optBoolean("stream", false);
         JSONArray messages = req.optJSONArray("messages");
-        JSONArray tools = req.optJSONArray("tools");
+        boolean noTools = "none".equals(req.optString("tool_choice"));
+        JSONArray tools = noTools ? null : req.optJSONArray("tools");
         // twoyi 的 native 模式会带 tools（期望原生 tool_calls）；非 native 模式不带，
         // 它自己从文本里解析 <function_calls>。
         boolean nativeMode = tools != null && tools.length() > 0;
@@ -131,86 +132,45 @@ final class OpenAiHandler {
         }
         String cwd = Engine.homeDir(this.app, Priv.levelNoProbe(this.app)).getAbsolutePath();
 
-        // ★ 多策略重试：单个提示策略的成功率约 75%~100%（实测），
-        //   换措辞 + 换模型再试，把成功率拉满。顺序按实测成功率排。
-        int[][] plan = {
-                {WbBrain.STRATEGY_CN, 0},        // 0 = 用请求里的模型
-                {WbBrain.STRATEGY_EN, 1},        // 1 = hy4free
-                {WbBrain.STRATEGY_FEWSHOT, 1},
-                {WbBrain.STRATEGY_CN, 1},
-        };
-        String[] fallbacks = {model, "hy4free", "hy4free", "hy4free"};
-
-        final boolean hasTool = WbBrain.hasToolInfo(messages, tools);
-        String reply = null;
-        String usedModel = model;
-        JSONArray toolCalls = null;
-        long t0 = System.currentTimeMillis();
-        for (int attempt = 0; attempt < plan.length; attempt++) {
-            int strategy = plan[attempt][0];
-            String m = fallbacks[attempt];
-            if (m == null || m.isEmpty()) m = "hy3";
-            String sid = acp.newSessionIsolated(cwd);
-            long ta = System.currentTimeMillis();
-            try {
-                GwLog.i("session ok " + (System.currentTimeMillis() - ta) + "ms");
-                ta = System.currentTimeMillis();
-                acp.setModelFor(sid, m);
-                GwLog.i("model ok " + (System.currentTimeMillis() - ta) + "ms");
-                // ★ 网关跑在后台没有界面，权限提问没人点「允许」→ 必然卡到超时。
-                //   有工具信息时（twoyi 场景）用 dontAsk：引擎照常走完这一轮并给出最终回复，
-                //   但不会弹权限询问。
-                //   没有工具信息时（普通聊天）用 bypassPermissions —— 引擎在 plan/dontAsk 下
-                //   对简单请求经常只吐思考、不出最终回复（实测），那会让网关读到超时。
-                ta = System.currentTimeMillis();
-                setCfgQuietly(acp, sid, "mode", hasTool ? "dontAsk" : "bypassPermissions");
-                GwLog.i("cfg mode " + (System.currentTimeMillis() - ta) + "ms hasTool=" + hasTool);
-                ta = System.currentTimeMillis();
-                setCfgQuietly(acp, sid, "thought_level", "low");
-                GwLog.i("cfg thought " + (System.currentTimeMillis() - ta) + "ms");
-                ta = System.currentTimeMillis();
-                String p = WbBrain.buildPrompt(messages, tools, strategy);
-                String r = acp.promptCollect(sid, p, 25000L);
-                boolean hasXml = r != null && !WbBrain.extractBlock(r).isEmpty();
-                GwLog.i("attempt=" + attempt + " strategy=" + strategy
-                        + " ms=" + (System.currentTimeMillis() - ta)
-                        + " len=" + (r == null ? -1 : r.length())
-                        + " xml=" + hasXml);
-                if (r != null && !r.trim().isEmpty()) {
-                    Object[] tr = WbBrain.translate(r, nativeMode);
-                    JSONArray tc = (JSONArray) tr[0];
-                    boolean hasCall = tc != null && tc.length() > 0;
-                    if (hasCall || hasXml) {
-                        reply = r;
-                        usedModel = m;
-                        toolCalls = tc;
-                        break;
-                    }
-                }
-            } catch (Throwable th) {
-                GwLog.i("attempt=" + attempt + " strategy=" + strategy
-                        + " failed: " + th.getClass().getSimpleName());
-            } finally {
-                acp.closeSession(sid, cwd);
-            }
-        }
-        GwLog.i("total ms=" + (System.currentTimeMillis() - t0)
-                + " ok=" + (reply != null) + " native=" + nativeMode);
-
+        final boolean hasTool = !noTools && WbBrain.hasToolInfo(messages, tools);
+        final boolean requireTool = (hasTool && !nativeMode) || "required".equals(req.optString("tool_choice"))
+                || req.optJSONObject("tool_choice") != null;
+        if (model.isEmpty()) model = "hy3";
         String id = "chatcmpl-" + System.currentTimeMillis();
         long created = System.currentTimeMillis() / 1000L;
-        if (reply == null) {
-            // 全军覆没：降级成普通文本回复，别让 twoyi 卡死
-            reply = "";
-        }
+        JSONArray toolCalls = null;
         String text;
-        if (toolCalls != null && toolCalls.length() > 0) {
-            text = null;
-        } else {
-            text = nativeMode ? reply : WbBrain.extractBlock(reply);
-            if (text == null || text.isEmpty()) text = reply;
+        String sid = acp.newSessionIsolated(cwd);
+        try {
+            acp.setModelFor(sid, model);
+            setCfgQuietly(acp, sid, "mode", hasTool ? "dontAsk" : "bypassPermissions");
+            setCfgQuietly(acp, sid, "thought_level", "low");
+            String prompt = WbBrain.buildPrompt(messages, tools,
+                    noTools ? WbBrain.STRATEGY_PLAIN : nativeMode && !requireTool ? WbBrain.STRATEGY_OPTIONAL : WbBrain.STRATEGY_CN);
+            if (stream && !hasTool && !requireTool) {
+                streamText(acp, sid, prompt, outputStream, id, created, model);
+                return;
+            }
+            String reply = acp.promptCollect(sid, prompt, 25000L);
+            if (reply == null || reply.trim().isEmpty()) {
+                upstreamFailure(outputStream, "empty_response");
+                return;
+            }
+            if (nativeMode) toolCalls = (JSONArray) WbBrain.translate(reply, true)[0];
+            boolean valid = nativeMode ? toolCalls != null && toolCalls.length() > 0
+                    : hasTool && !WbToolCalls.parse(reply).isEmpty() && !WbBrain.extractBlock(reply).isEmpty();
+            if (requireTool && !valid) {
+                upstreamFailure(outputStream, "missing_tool_call");
+                return;
+            }
+            text = hasTool && !nativeMode ? WbBrain.extractBlock(reply) : reply;
+        } catch (Exception ex) {
+            GwLog.i("external request failed: " + ex.getClass().getSimpleName());
+            upstreamFailure(outputStream, "upstream_failed");
+            return;
+        } finally {
+            acp.closeSession(sid, cwd);
         }
-        if (model == null || model.isEmpty()) model = usedModel;
 
         boolean calls = toolCalls != null && toolCalls.length() > 0;
         String finish = calls ? "tool_calls" : "stop";
@@ -218,12 +178,7 @@ final class OpenAiHandler {
             // ★ SSE 不能走 writeAll：它固定写 Content-Length: 0 + Connection: close，
             //   客户端读满 0 字节就认为响应结束 → 拿到的 body 是空的。
             //   这里自己写 header，用 chunked 编码逐帧发。
-            outputStream.write(("HTTP/1.1 200 OK\r\n"
-                    + "Content-Type: text/event-stream; charset=utf-8\r\n"
-                    + "Cache-Control: no-store\r\n"
-                    + "Transfer-Encoding: chunked\r\n"
-                    + "Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-            outputStream.flush();
+            beginStream(outputStream);
             try {
                 frame(outputStream, completion(id, created, model, true, object("role", "assistant"), null));
                 if (calls) {
@@ -248,11 +203,54 @@ final class OpenAiHandler {
         JSONObject message = object("role", "assistant", "content", calls ? JSONObject.NULL : text);
         if (calls) message.put("tool_calls", toolCalls);
         JSONObject result = completion(id, created, model, false, message, finish);
-        if (!calls) result.put("usage", object("prompt_tokens", 0, "completion_tokens", 0, "total_tokens", 0));
         json(outputStream, result.toString());
     }
 
-    /** 设配置项，失败不抛（网关不该因为配置问题整个请求挂掉） */
+    private static void upstreamFailure(OutputStream out, String reason) throws IOException {
+        writeAll(out, 502, "application/json; charset=utf-8",
+                object("error", object("type", "server_error", "message", reason))
+                        .toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    // Plain chat has no XML tool envelope. Forward the original deltas as they arrive.
+    private static void streamText(WbAcpClient acp, String sid, String prompt, OutputStream out,
+                                   String id, long created, String model) throws IOException {
+        boolean[] started = {false};
+        try {
+            acp.promptCollectStream(sid, prompt, 25000L, delta -> {
+                if (delta.isEmpty()) return;
+                try {
+                    if (!started[0]) {
+                        started[0] = true;
+                        beginStream(out);
+                        frame(out, completion(id, created, model, true, object("role","assistant"), null));
+                    }
+                    frame(out, completion(id, created, model, true, object("content",delta), null));
+                } catch (IOException e) { throw new java.io.UncheckedIOException(e); }
+            });
+            if (!started[0]) {
+                upstreamFailure(out, "empty_response");
+                return;
+            }
+            frame(out, completion(id, created, model, true, object(), "stop"));
+        } catch (Exception ex) {
+            if (!started[0]) {
+                upstreamFailure(out, "upstream_failed");
+                return;
+            }
+            frame(out, object("error", object("type","server_error","message","upstream_interrupted")));
+        }
+        writeChunk(out, "data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
+        endChunks(out);
+    }
+
+    private static void beginStream(OutputStream out) throws IOException {
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n"
+                + "Cache-Control: no-store\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n")
+                .getBytes(StandardCharsets.UTF_8));
+        out.flush();
+    }
+
     private static void setCfgQuietly(WbAcpClient acp, String sid, String id, String value) {
         try {
             acp.setConfigOptionFor(sid, id, value);

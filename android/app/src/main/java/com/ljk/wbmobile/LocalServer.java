@@ -288,12 +288,15 @@ final class LocalServer implements Runnable {
             org.json.JSONObject j = new org.json.JSONObject(new String(body, StandardCharsets.UTF_8));
             if ("tool_result".equals(j.optString("event", ""))) {
                 String note = PlanGate.onToolResult(j.optString("session_id", ""),
-                        j.optString("tool_name", ""), j.optString("call_id", ""), j.optBoolean("failed", false));
+                        j.optString("tool_name", ""), j.optString("call_id", ""), j.optBoolean("failed", false),
+                        j.optString("category", ""));
+                if (!note.isEmpty()) WbAcpClient.get().checkBudget(j.optString("session_id", ""));
                 json(out, new org.json.JSONObject().put("allow", true).put("note", note == null ? "" : note).toString());
                 return;
             }
             String reason = PlanGate.denyReason(j.optString("session_id", ""), j.optString("tool_name", ""),
-                    j.optString("call_id", ""), j.optBoolean("plan", false));
+                    j.optString("call_id", ""), j.optBoolean("plan", false), j.optString("path", ""));
+            if (reason != null) WbAcpClient.get().checkBudget(j.optString("session_id", ""));
             if (reason == null) json(out, "{\"allow\":true}");
             else json(out, new org.json.JSONObject().put("allow", false).put("reason", reason).toString());
         } catch (Exception e) {

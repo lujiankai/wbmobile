@@ -249,7 +249,9 @@ public class PlanGateTest {
         // 一次成功算新进展，重置计数
         assertEquals("", PlanGate.onToolResult(SID, "Bash", false));
         assertEquals("", PlanGate.onToolResult(SID, "Bash", true));
-        // 第二次失败（即使换了工具名）自动暂停，并返回给模型的说明
+        // 不同工具的首次失败不能误停，工具发现成功也不能掩盖重复失败。
+        assertEquals("", PlanGate.onToolResult(SID, "Read", true));
+        assertEquals("", PlanGate.onToolResult(SID, "ToolSearch", false));
         String paused = PlanGate.onToolResult(SID, "Read", true);
         assertTrue(paused.contains("暂停"));
         assertTrue(paused.contains("修改范围"));
@@ -257,6 +259,8 @@ public class PlanGateTest {
         String denied = PlanGate.denyReason(SID, "Bash", "c-next", false);
         assertNotNull(denied);
         // 需要重新提交计划卡并由用户决定
+        assertNotNull(PlanGate.denyReason(SID, "AskUserQuestion", "premature", true));
+        PlanGate.beginTask(SID, "继续");
         askPlan("p-new");
         answer("p-new", PlanGate.TOKEN_APPROVE);
         assertNull(PlanGate.denyReason(SID, "Bash", "c-ok", false));
@@ -288,13 +292,86 @@ public class PlanGateTest {
         assertNull(PlanGate.denyReason(SID, "Bash", "one"));
         assertEquals("", PlanGate.onToolResult(SID, "Bash", "one", true));
         assertEquals("", PlanGate.onToolResult(SID, "Bash", "one", true));
-        assertNull(PlanGate.denyReason(SID, "Read", "two"));
-        assertFalse(PlanGate.onToolResult(SID, "Read", "two", true).isEmpty());
+        assertNull(PlanGate.denyReason(SID, "PowerShell", "two"));
+        assertFalse(PlanGate.onToolResult(SID, "PowerShell", "two", true).isEmpty());
         assertNotNull(PlanGate.denyReason(SID, "Bash", "blocked"));
+        PlanGate.beginTask(SID, "重新规划");
         askPlan("renew");
         answer("renew", PlanGate.TOKEN_APPROVE);
         assertNull(PlanGate.denyReason(SID, "Bash", "three"));
         assertEquals("", PlanGate.onToolResult(SID, "Bash", "three", true));
+    }
+
+    private static void withLimits(JSONObject limits) throws Exception {
+        PlanGate.beginTask(SID, "检查文件");
+        askPlan("a");
+        assertNotNull(PlanGate.denyReason(SID, "AskUserQuestion", "b", true));
+        assertTrue(PlanGate.pending(SID, "a"));
+        assertFalse(PlanGate.pending(SID, "b"));
+        answer("a", PlanGate.TOKEN_APPROVE + "\n" + limits);
+    }
+
+    @Test public void approvalReceiptChecksCurrentCardAndUsageAlreadyReported() throws Exception {
+        PlanGate.beginTask(SID, "查询");
+        askPlan("a");
+        PlanGate.usage(SID, 2);
+        JSONObject approval = answers("a", PlanGate.TOKEN_APPROVE + "\n{\"maxCredits\":1}");
+        PlanGate.acceptReply(SID, approval, false);
+        assertTrue(PlanGate.pending(SID, "a"));
+        PlanGate.acceptReply(SID, approval, true);
+        assertEquals("credits", PlanGate.hold(SID));
+        assertThrows(IllegalStateException.class, () -> PlanGate.acceptReply(SID, approval, true));
+        PlanGate.beginTask(SID, "继续");
+        assertNotNull(PlanGate.denyReason(SID, "Read"));
+    }
+
+    @Test public void scopedFileAccessAndNewApproval() throws Exception {
+        withLimits(new JSONObject().put("dir", "/docs"));
+        assertNull(PlanGate.denyReason(SID, "Read", "r", false, "/docs/in.txt"));
+        assertNotNull(PlanGate.denyReason(SID, "LS", "x", false, "/docs/../docs2"));
+        assertNotNull(PlanGate.denyReason(SID, "Read", "y", false, "/docs/in.txt"));
+        askPlan("update");
+        answer("update", PlanGate.TOKEN_DELEGATE + "\n{\"readOnly\":true}");
+        assertNotNull(PlanGate.denyReason(SID, "Bash", "shell"));
+    }
+
+    @Test public void limitsApplyBeforeDispatchAndIdleOnlyReminds() throws Exception {
+        withLimits(new JSONObject().put("maxTools", 1).put("idleSeconds", 10));
+        assertNull(PlanGate.denyReason(SID, "Read", "ok"));
+        long now = System.currentTimeMillis() + 12000;
+        assertTrue(PlanGate.idle(SID, now));
+        assertFalse(PlanGate.idle(SID, now+1));
+        assertNotNull(PlanGate.denyReason(SID, "Read", "over"));
+        assertEquals("tools", PlanGate.hold(SID));
+        assertNotNull(PlanGate.denyReason(SID, "AskUserQuestion", "b", true));
+    }
+
+    @Test public void creditsUseHighWaterAndNeverCountDuplicateEvents() throws Exception {
+        withLimits(new JSONObject().put("maxCredits", 2.5));
+        PlanGate.usage(SID, 2);
+        PlanGate.usage(SID, 2);
+        assertEquals("", PlanGate.hold(SID));
+        PlanGate.usage(SID, new JSONObject().put("a", 2).put("b", .5));
+        assertEquals("credits", PlanGate.hold(SID));
+        assertNotNull(PlanGate.denyReason(SID, "Read", "blocked"));
+    }
+
+    @Test public void failureCausesAreSeparated() throws Exception {
+        approved();
+        for (String cause : new String[]{"missing", "permission"}) {
+            assertNull(PlanGate.denyReason(SID,"Read",cause,false,"/docs/a"));
+            assertEquals("", PlanGate.onToolResult(SID,"Read",cause,true,cause));
+        }
+        assertEquals("", PlanGate.hold(SID));
+    }
+
+    @Test public void failedCallsAreGroupedByTarget() throws Exception {
+        withLimits(new JSONObject().put("maxFailures", 2));
+        for (String path : new String[]{"/a", "/b", "/b"}) {
+            assertNull(PlanGate.denyReason(SID, "Read", "r", false, path));
+            PlanGate.onToolResult(SID, "Read", "r", true);
+        }
+        assertEquals("failures", PlanGate.hold(SID));
     }
 
     @Test public void stopInvalidatesPendingAndApprovedDecisions() throws Exception {

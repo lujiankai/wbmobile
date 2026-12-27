@@ -320,14 +320,14 @@ Open **☰ → Engine → Runtime** to check the active access method, engine st
 
 **2.0.0-alpha85** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha85)
 
-### alpha85 · Plan approval and tool progress
+### alpha85 · Plan scope, budgets and pause controls · 188
 
-Install over alpha84 without uninstalling.
+Install over the previous alpha85 or alpha84 without uninstalling.
 
-- Use the plan card to approve, adjust, delegate or pause a task. Asking about a button or quoting its label cannot approve a plan.
-- Expand the activity bar to see the approved plan and the last three tool calls. Two consecutive reported failures pause further calls.
-- Presets are stored per account. A failed save keeps your draft. Existing presets move to the first account recognized after the upgrade. The /v1 interface starts a separate engine on demand with a neutral prompt and may use more memory.
-- Fixed confirmation for messages starting with file paths, incorrect blocking of large inputs, and update dialogs covering pending decisions.
+- Minimize the plan card without losing edits. Stop the turn even if submitting stalls or fails. Chat messages cannot approve a plan.
+- Choose read-only file access, restrict the directory and set limits for tool calls, credits and repeated failures. Configure idle reminders. Credit checks depend on usage reports, so actual costs may exceed the budget.
+- Expand the activity bar to review the plan and tool results. Pause, change direction and approve the remaining work in the same chat. Pausing does not undo completed actions.
+- Shorter default instructions. Network errors during account checks preserve your draft and project. Plain `/v1` chat streams live responses without silent retries on another model.
 
 **2.0.0-alpha84** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha84/wb-2.0.0-alpha84-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha84)
 

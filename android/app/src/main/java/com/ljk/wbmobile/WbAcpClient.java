@@ -87,6 +87,7 @@ public final class WbAcpClient {
         final TaskProgress progress = new TaskProgress();
         final java.util.concurrent.CompletableFuture<Void> cancellation = new java.util.concurrent.CompletableFuture<>();
         boolean finished;
+        boolean budgetStopping;
         String memoryOwner;
         MemoryToolTurn memoryTools;
         String memoryReminder;
@@ -308,6 +309,57 @@ public final class WbAcpClient {
         }
         if (turn.progress.accept(message, seq + 1)) publish(turn);
         emit(raw, turn.token);
+        JSONObject pp = message.optJSONObject("params");
+        JSONObject u = pp == null ? null : pp.optJSONObject("update");
+        if (u != null) {
+            String kind = u.optString("sessionUpdate");
+            if ("usage_update".equals(kind)) {
+                JSONObject meta = u.optJSONObject("_meta");
+                if (meta != null) {
+                    PlanGate.usage(turn.session, meta.opt("codebuddy.ai/requestCredits"));
+                    checkBudget(turn.session);
+                }
+            } else if ("agent_message_chunk".equals(kind)) PlanGate.progress(turn.session);
+        }
+    }
+
+    private void planEvent(Turn turn, String kind) {
+        emit("{\"method\":\"wb/planStatus\",\"params\":{\"reason\":" + JSONObject.quote(kind) + "}}", turn.token);
+    }
+
+    synchronized void checkBudget(String sid) {
+        Turn turn = active;
+        if (externalLane || turn == null || turn.finished || turn.budgetStopping || !turn.session.equals(sid)) return;
+        String reason = PlanGate.hold(sid);
+        if (reason.isEmpty()) return;
+        turn.budgetStopping = true;
+        PlanGate.pause(sid);
+        planEvent(turn, reason);
+        new Thread(() -> {
+            try { cancel(turn.token); }
+            catch (Exception e) { Log.w(TAG, "Budget stop not confirmed"); }
+        }, "wb-budget-stop").start();
+    }
+
+    private void watchIdle(Turn turn) {
+        main.postDelayed(() -> {
+            synchronized (this) {
+                if (active != turn || turn.finished || turn.budgetStopping) return;
+                if (!turn.progress.stage().waiting() && PlanGate.idle(turn.session, System.currentTimeMillis()))
+                    planEvent(turn, "idle");
+                watchIdle(turn);
+            }
+        }, 5000L);
+    }
+
+    private static void checkPlanReply(Turn turn, String id, JSONObject payload) {
+        if (payload == null) return;
+        Object answers = payload.opt("answers");
+        boolean card = payload.optBoolean("_wbPlan", false);
+        payload.remove("_wbPlan");
+        boolean pending = PlanGate.pending(turn.session, id);
+        if (pending != card || (card && !PlanGate.isDecision(answers)))
+            throw new IllegalStateException("计划已变更或未就绪，请停止本轮并重试");
     }
 
     static boolean idleUsage(JSONObject params, String session, boolean idle) {
@@ -706,6 +758,7 @@ public final class WbAcpClient {
         // 每个新的用户任务先进入「待确认计划」状态；由 PreToolUse 钩子强制先计划后执行。
         PlanGate.beginTask(sessionId, text);
         active = turn;
+        watchIdle(turn);
         publish(turn);
         reader = new Thread(() -> runPrompt(turn, text, extraPartsJson, memoryBlock), "wb-acp-prompt");
         reader.start();
@@ -873,12 +926,14 @@ public final class WbAcpClient {
     public void replyToTurn(String token, Object id, JSONObject result) throws Exception {
         final String cid;
         final Turn turn;
+        final boolean card = result != null && result.optBoolean("_wbPlan", false);
         synchronized (this) {
             if (active == null || active.finished || !active.token.equals(token)) {
                 throw new IllegalStateException("这条授权请求已结束");
             }
             cid = connectionId;
             turn = active;
+            checkPlanReply(turn, turn.questionCallIds.get(String.valueOf(id)), result);
         }
         reply(cid, id, result);
         synchronized (this) {
@@ -886,11 +941,12 @@ public final class WbAcpClient {
             if (result != null && result.has("outcome")) {
                 String callId = turn.questionCallIds.remove(String.valueOf(id));
                 if (callId != null && !callId.isEmpty()) {
-                    PlanGate.onQuestionResolved(turn.session, new JSONObject()
+                    PlanGate.acceptReply(turn.session, new JSONObject()
                             .put("sessionId", turn.session)
                             .put("toolCallId", callId)
                             .put("decision", "submitted".equals(result.optString("outcome")) ? "allow" : "deny")
-                            .put("answers", result.opt("answers")));
+                            .put("answers", result.opt("answers")), card);
+                    if (card) checkBudget(turn.session);
                 }
             }
             if (turn.progress.resolved(id, null)) publish(turn);
@@ -916,12 +972,15 @@ public final class WbAcpClient {
         if ("_codebuddy.ai/resolveInterruption".equals(method)) {
             final Turn turn;
             final String cid;
+            final boolean card = params.optBoolean("_wbPlan", false);
             synchronized (this) {
                 turn = active;
                 String sid = params.optString("sessionId", "");
                 if (turn == null || turn.finished || (!sid.isEmpty() && !turn.session.equals(sid))) {
                     throw new IllegalStateException("这条请求已结束");
                 }
+                if (params.has("answers") || params.has("_wbPlan"))
+                    checkPlanReply(turn, params.optString("toolCallId", ""), params);
                 cid = connectionId;
             }
             JSONObject response = rpc(method, params, cid);
@@ -933,7 +992,10 @@ public final class WbAcpClient {
             if (resolvedSession.isEmpty()) resolvedSession = turn.session;
             synchronized (this) {
                 if (active != turn || turn.finished || stopping == turn) return response;
-                PlanGate.onQuestionResolved(resolvedSession, params);
+                if (card) {
+                    PlanGate.acceptReply(resolvedSession, params, true);
+                    checkBudget(resolvedSession);
+                }
                 if (turn.progress.resolved(null, params)) publish(turn);
             }
             return response;
@@ -1154,6 +1216,7 @@ public final class WbAcpClient {
             if (code != 200) {
                 throw new IllegalStateException("引擎返回 HTTP " + code);
             }
+            boolean complete = false;
             StringBuilder out = new StringBuilder();
             BufferedReader br = new BufferedReader(
                     new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
@@ -1178,6 +1241,7 @@ public final class WbAcpClient {
                                 : String.valueOf(e);
                         throw new IllegalStateException(msg);
                     }
+                    complete = true;
                     break;
                 }
                 // 这里只处理后台网关的独立会话。手机聊天的请求交给 Dart 弹窗确认。
@@ -1203,15 +1267,10 @@ public final class WbAcpClient {
                         : (content == null ? "" : content.toString());
                 if (!t.isEmpty()) {
                     out.append(t);
-                    if (sink != null) {
-                        try {
-                            sink.onChunk(t);
-                        } catch (Throwable ignored) {
-                            // 客户端断了也别影响引擎这轮跑完
-                        }
-                    }
+                    if (sink != null) sink.onChunk(t);
                 }
             }
+            if (!complete) throw new java.io.IOException("Incomplete ACP response");
             return out.toString();
         } finally {
             if (c != null) {

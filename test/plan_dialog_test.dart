@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wbmobile/wb/language.dart';
@@ -106,7 +108,12 @@ void main() {
     await tester.tap(find.text(tr.planAdjust));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
     await tester.enterText(find.byType(TextField), '  只看 Download  ');
+    await tester.pump();
     await tester.tap(find.text(tr.planSubmitAdjust));
     await tester.pumpAndSettle();
     expect(sent, {'q_0': 'wb:plan:adjust\n  只看 Download  '});
@@ -143,6 +150,7 @@ void main() {
     await tester.tap(find.text(tr.planAdjust));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '改成只读');
+    await tester.pump();
     await tester.tap(find.text(tr.planSubmitAdjust));
     await tester.pumpAndSettle();
     expect(attempts, 1);
@@ -151,6 +159,63 @@ void main() {
     await tester.tap(find.text(tr.planSubmitAdjust));
     await tester.pumpAndSettle();
     expect(sent, {'q_0': 'wb:plan:adjust\n改成只读'});
+  });
+
+  testWidgets(
+    'local stop stays available during a stalled or failed approval',
+    (tester) async {
+      final reply = Completer<void>();
+      var stops = 0;
+      Map<String, dynamic>? sent;
+      final draft = PlanDraft(readOnly: true)
+        ..dir = '/docs'
+        ..credits = '2.5'
+        ..calls = '3';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PlanDialog(
+              question: planQ(),
+              draft: draft,
+              stop: () => stops++,
+              send: (answers) {
+                sent = answers;
+                return reply.future;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text(tr.planApprove));
+      await tester.pump();
+      final parts = (sent!['q_0'] as String).split('\n');
+      expect(parts.first, 'wb:plan:approve');
+      expect(jsonDecode(parts.last), {
+        'readOnly': true,
+        'dir': '/docs',
+        'maxCredits': 2.5,
+        'maxTools': 3,
+      });
+      expect(find.text(tr.planSending), findsOneWidget);
+      await tester.tap(find.text(tr.planStopNow));
+      expect(stops, 1);
+      reply.completeError(StateError('offline'));
+      await tester.pumpAndSettle();
+      expect(find.text(tr.planSendFailed), findsOneWidget);
+      await tester.tap(find.text(tr.planStopNow));
+      expect(stops, 2);
+    },
+  );
+
+  test('invalid budgets and relative paths cannot be silently ignored', () {
+    final draft = PlanDraft(readOnly: true)..dir = 'docs';
+    expect(draft.limits(), isNull);
+    draft.dir = '/docs';
+    draft.credits = 'NaN';
+    expect(draft.limits(), isNull);
+    draft.credits = '1';
+    draft.failures = '0';
+    expect(draft.limits(), isNull);
   });
 
   testWidgets('adjustment on a narrow phone cannot accidentally approve', (

@@ -15,6 +15,20 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 public class GatewayTest {
+    @Test public void ordinaryToolMentionsDoNotForceXmlOrRetries() throws Exception {
+        org.json.JSONArray msgs = new org.json.JSONArray().put(new org.json.JSONObject()
+                .put("role","system").put("content","请解释工具的含义。"));
+        assertFalse(WbBrain.hasToolInfo(msgs, null));
+        assertFalse(WbBrain.buildPrompt(msgs, null, WbBrain.STRATEGY_CN).contains("<invoke"));
+        assertTrue(WbBrain.mentionsTools("Only emit <function_calls>"));
+        org.json.JSONArray tools = new org.json.JSONArray().put(new org.json.JSONObject()
+                .put("type","function").put("function",new org.json.JSONObject().put("name","describe")));
+        String optional = WbBrain.buildPrompt(msgs, tools, WbBrain.STRATEGY_OPTIONAL);
+        assertTrue(optional.contains("Otherwise respond in plain text"));
+        assertFalse(optional.contains("Emit exactly one"));
+        assertFalse(WbBrain.buildPrompt(msgs, tools, WbBrain.STRATEGY_PLAIN).contains("Tool Call Format"));
+    }
+
     @Rule public TemporaryFolder tmp = new TemporaryFolder();
     private final GatewayPolicy policy = new GatewayPolicy("exec", "mcp", "openai");
 

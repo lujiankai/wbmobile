@@ -27,14 +27,14 @@ final class PlanHooks {
 
     static final String SCRIPT_NAME = "wb-plan-gate.mjs";
     static final String MARKER = "wb-plan-gate.mjs";
-    static final String VERSION = "plan-hook-v3";
+    static final String VERSION = "plan-hook-v4";
     private static final Object ENSURE_LOCK = new Object();
     /** 输入上限：超过后明确拒绝，避免截断造成误判；常见工具参数远小于此值。 */
     static final int MAX_HOOK_INPUT = 8 * 1024 * 1024;
 
     /** 钩子脚本：只提取有上限的元数据转发给本机 /_plan_gate，按决定输出引擎协议。 */
     static final String HOOK_JS = String.join("\n",
-            "// WorkBuddy 手机版 PreToolUse 计划确认钩子 plan-hook-v3（App 生成，勿手改）",
+            "// WorkBuddy 手机版 PreToolUse 计划确认钩子 plan-hook-v4（App 生成，勿手改）",
             "'use strict';",
             "import http from 'node:http';",
             "const MAX_INPUT = 8 * 1024 * 1024;",
@@ -67,7 +67,10 @@ final class PlanHooks {
             "    const token = process.env.WB_PRIV_TOKEN || '';",
             "    const port = parseInt(process.env.WB_PRIV_PORT || '0', 10);",
             "    if (!token || !port) { process.stdout.write('{}'); process.exit(0); }",
-            "    const pb = Buffer.from(JSON.stringify({ event: 'tool_result', session_id: session, tool_name: tool, call_id: callId, failed: failed }), 'utf8');",
+            "    const err = String(tr.code || tr.error?.code || tr.message || tr.error || input.error || '').slice(0,512);",
+            "    const category = !failed ? '' : /EACCES|EPERM|permission denied/i.test(err) ? 'permission' :",
+            "      /ENOENT|not found/i.test(err) ? 'missing' : /timed? ?out|timeout/i.test(err) ? 'timeout' : 'other';",
+            "    const pb = Buffer.from(JSON.stringify({ event: 'tool_result', session_id: session, tool_name: tool, call_id: callId, failed: failed, category }), 'utf8');",
             "    let pdone = false;",
             "    const pfinish = fn => { if (pdone) return; pdone = true; fn(); };",
             "    const preq = http.request({ host: '127.0.0.1', port, path: '/_plan_gate', method: 'POST', timeout: 8000,",
@@ -103,6 +106,9 @@ final class PlanHooks {
             "    session_id: session,",
             "    tool_name: tool,",
             "    call_id: callId,",
+            "    path: ['Read','LS','Glob','Grep'].includes(tool) &&",
+            "      !(tool === 'Glob' && (String(ti.pattern || '').startsWith('/') || String(ti.pattern || '').includes('..')))",
+            "      ? String(tool === 'Read' ? ti.file_path || ti.path || '' : ti.path || '').slice(0,4097) : '',",
             "    plan: plan",
             "  }), 'utf8');",
             "  let done = false;",

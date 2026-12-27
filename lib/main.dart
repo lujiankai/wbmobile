@@ -229,7 +229,11 @@ class Msg {
   List<String> fileNames = const [];
   String thoughts = '';
   final List<Tool> tools = [];
-  String confirmedPlan = "";
+  String confirmedPlan = '';
+  String proposedPlan = '';
+  String planStatus = '';
+  bool reviewOpen = false;
+  PlanDraft? limits;
   int ms = 0;
   bool failed = false;
   DateTime? t0;
@@ -400,6 +404,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Msg? _active; // 正在接收流式更新的那条机器人消息
   bool _busy = false;
   bool _planExpanded = false;
+  bool _accountUnknown = false;
+  Completer<void>? _hiddenPlan;
+  void _restorePlan() {
+    final wait = _hiddenPlan;
+    if (wait == null) return;
+    _hiddenPlan = null;
+    if (!wait.isCompleted) wait.complete();
+  }
 
   bool _idleForUpdate() => mounted && !_starting && !_needLogin &&
       !_preparing && !_uploading && !_switching && !_busy && _permissionRoute == null;
@@ -527,6 +539,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _memTimer?.cancel();
     _sub?.cancel();
     _bus.dispose();
+    _restorePlan();
     _input.removeListener(_onInputChanged);
     _composeFocus.dispose();
     _input.dispose();
@@ -1145,15 +1158,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (st['authenticated'] == true && uid.isNotEmpty) {
         await syncPromptAccount(uid);
         final o = await MemApi.ownerId(uid);
-        if (o.isNotEmpty) owner = o;
+        if (o.isEmpty) throw StateError('Missing owner');
+        owner = o;
       } else {
-        await syncPromptAccount('');
+        throw StateError('Account not verified');
       }
     } catch (_) {
-      owner = null;
-      if (mounted && rest == _rest && !_busy) await syncPromptAccount('');
+      if (mounted && rest == _rest) _accountUnknown = true;
+      return;
     }
     if (!mounted || rest != _rest) return;
+    _accountUnknown = false;
     if (owner != _ownerId) {
       setState(() {
         _activity.restore(null);
@@ -1169,11 +1184,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _projects = const [];
         _mem.reset(sessionId: _bus.sessionId, ownerId: owner, projectId: '');
       });
-      if (owner!=null) {
-        unawaited(kvSet('auth.signedIn', '1'));
-        final raw = await kvGet('activity.$owner');
-        if (mounted && _ownerId==owner) setState(()=>_activity.restore(raw));
-      }
+      unawaited(kvSet('auth.signedIn', '1'));
+      final raw = await kvGet('activity.$owner');
+      if (mounted && _ownerId==owner) setState(()=>_activity.restore(raw));
     }
   }
 
@@ -1664,18 +1677,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (sid0 == null || !valid()) return false;
     _refundTurn = null;
     _learnOnSuccess = null;
-    if (!_memEnabled || owner0 == null || owner0.isEmpty) {
-      await _checkExpiry();
-      if (!valid()) return false;
-    } else {
-      await _refreshOwner();
-      if (!mounted || _needLogin) return false;
-      if (_ownerId != owner0) {
-        await _loadMemSession();
-        _notice(tr.accountChanged);
-        return false;
-      }
-      if (!valid()) return false;
+    await _refreshOwner();
+    if (!mounted || _needLogin) return false;
+    if (_accountUnknown) {
+      _notice(tr.accountCheckFailed);
+      return false;
+    }
+    if (_ownerId != owner0) {
+      await _loadMemSession();
+      _notice(tr.accountChanged);
+      return false;
+    }
+    if (!valid()) return false;
+    if (_memEnabled && owner0 != null && owner0.isNotEmpty) {
       if (!command && !skip) {
         if (_mem.selection == null || (_mem.selection!.items.isNotEmpty && _mem.selection!.block.isEmpty)) {
           await _refreshMemPreview();
@@ -1788,7 +1802,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     _lastTurnInfo = null;
 
+    final previous = _msgs.lastOrNull;
     final bot = Msg(role: 'bot')
+      ..limits = previous != null && previous.planStatus.isNotEmpty && previous.planStatus != 'idle'
+          ? previous.limits : null
       ..t0 = DateTime.now()
       ..model = _modelId
       ..receipt = skip && _memEnabled && !command ? {'skip':true,'sid':sid0}:receipt
@@ -2124,7 +2141,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         final reply = request.isEmpty ? lastReply : lastReplies[request];
         reply?.stopped = true;
       } else if (t == 'tool_call') {
-        final tool = slot('bot', mid).addTool(u);
+        final msg = slot('bot', mid);
+        final raw = u['rawInput'];
+        if (raw is Map) {
+          final plans = AskQuestion.parse(raw['questions']).where((q) => q.isPlan);
+          if (plans.isNotEmpty) msg.proposedPlan = plans.first.text;
+        }
+        final tool = msg.addTool(u);
         if (tool.id.isNotEmpty) tools[tool.id] = tool;
       } else if (t == 'tool_call_update') {
         tools[u['toolCallId']?.toString()]?.update(u);
@@ -2165,6 +2188,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   // ignore: unused_element
   String _stripQuery(String s) => stripSkillBlock(s);
 
+  Future<void> _interruptPlan(bool redirect) async {
+    final task = _active;
+    if (task == null || _stopping) return;
+    task.planStatus = redirect ? 'redirect' : 'pause';
+    await _stop();
+    if (mounted && !_busy && !task.failed && redirect) {
+      _notice(tr.planChangeHint);
+      _composeFocus.requestFocus();
+    }
+  }
+
   Future<void> _stop() async {
     final turn = _active;
     if (_stopping || turn == null) return;
@@ -2193,6 +2227,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _permissionRoute = null;
     if (route != null && route.isActive) route.navigator?.removeRoute(route);
     _permissionIds.clear();
+    _restorePlan();
     setState(() {
       final draft = _inFlight;
       _inFlight = null;
@@ -2229,6 +2264,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         bot.ms = DateTime.now().difference(bot.t0!).inMilliseconds.clamp(1, 1 << 31);
       }
       if(unsent) bot.receipt=null;
+      if (bot.planStatus == 'idle') bot.planStatus = '';
       if(!unsent) _recordTurn(bot);
       _busy = false;
       _stopping = false;
@@ -2348,6 +2384,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _onEvent(WbEvent e) {
     if (!mounted || _needLogin) return;
 
+    if (e.json['method'] == 'wb/planStatus') {
+      final params = e.json['params'];
+      final current = _active;
+      if (current != null && params is Map) {
+        setState(() {
+          current.planStatus = params['reason']?.toString() ?? '';
+          if (current.planStatus != 'idle') _stopping = true;
+        });
+      }
+      return;
+    }
     if (e.isTurnResult) {
       final result = e.json['result'];
       final reason = result is Map ? result['stopReason'] : null;
@@ -2415,6 +2462,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if(request.isNotEmpty)bot.requestId=request;
       if(t=='agent_message_chunk' && acpId(u,'messageId').isNotEmpty)bot.messageId=acpId(u,'messageId');
       if(t=='agent_message_chunk'||t=='agent_thought_chunk'||t=='tool_call'||t=='tool_call_update') {
+        if (bot.planStatus == 'idle') bot.planStatus = '';
         bot.lastProgress=DateTime.now();
       }
     }
@@ -2502,6 +2550,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final raw = schema is Map ? schema['questions'] : params['questions'];
     _queueQuestions('acp:$id', raw, (answers) => _bus.reply(id, {
       'outcome': answers == null ? 'cancelled' : 'submitted',
+      if (AskQuestion.parse(raw).any((q) => q.isPlan)) '_wbPlan': true,
       if (answers != null) 'answers': answers,
     }));
   }
@@ -2520,6 +2569,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         toolCallId: toolId,
         interruptionId: interruptionId,
         decision: answers == null ? 'deny' : 'allow',
+        plan: isPlan,
         answers: answers,
       );
     });
@@ -2534,25 +2584,44 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
       final plans = questions.where((q) => q.isPlan).toList();
       if (plans.isNotEmpty) {
-        // 独立计划卡：按钮提交固定值，自由输入只走调整字段；不把模型给的选项标签当决定。
-        await _showPermissionRoute(DialogRoute<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (_) => PlanDialog(
-            question: plans.first,
-            send: (answers) async {
-              if (!mounted || _active != turn || _stopping) return;
-              await send(answers);
-              if (!mounted || _active != turn || _msgs.isEmpty) return;
-              final choice = answers[plans.first.id];
-              setState(() {
-                _msgs.last.confirmedPlan = choice == 'wb:plan:approve' || choice == 'wb:plan:delegate'
-                    ? plans.first.text : '';
-                _planExpanded = false;
-              });
-            },
-          ),
-        ));
+        final question = plans.first;
+        final draft = turn.limits ??= PlanDraft();
+        draft.adjustment = '';
+        draft.adjusting = false;
+        if (PlanDraft.suggestsReadOnly(question.text) ||
+            PlanDraft.suggestsReadOnly(_activeUserText)) {
+          draft.readOnly = true;
+        }
+        turn.proposedPlan = question.text;
+        while (_active == turn && !_stopping) {
+          if (!mounted) return;
+          final hidden = await _showPermissionRoute(DialogRoute<bool>(
+            context: context,
+            barrierDismissible: false,
+            builder: (ctx) => PlanDialog(
+              question: question, draft: draft,
+              hide: () => Navigator.pop(ctx, true),
+              stop: () { if (_active == turn) unawaited(_stop()); },
+              send: (answers) async {
+                if (!mounted || _active != turn || _stopping) throw StateError(tr.permissionEnded);
+                await send(answers);
+                if (!mounted || _active != turn || _stopping) return;
+                final choice = answers[question.id].toString().split('\n').first;
+                setState(() {
+                  turn.confirmedPlan = choice == 'wb:plan:approve' || choice == 'wb:plan:delegate'
+                      ? question.text : '';
+                  if (choice == 'wb:plan:pause') turn.planStatus = 'pause';
+                  _planExpanded = false;
+                });
+              },
+            ),
+          ));
+          if (hidden != true || !mounted || _active != turn || _stopping) return;
+          final wait = Completer<void>();
+          setState(() => _hiddenPlan = wait);
+          await wait.future;
+          if (mounted) setState(() {});
+        }
         return;
       }
       await _showPermissionRoute(DialogRoute<void>(
@@ -2577,6 +2646,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     required String toolCallId,
     required String interruptionId,
     required String decision,
+    bool plan = false,
     Map<String, dynamic>? answers,
   }) async {
     if (toolCallId.isEmpty) throw StateError(tr.missingToolId);
@@ -2585,6 +2655,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       'toolCallId': toolCallId,
       'interruptionId': interruptionId,
       'decision': decision,
+      if (plan) '_wbPlan': true,
     };
     if (answers != null && answers.isNotEmpty) params['answers'] = answers;
     final response = await _bus.callAcp('_codebuddy.ai/resolveInterruption', params);
@@ -2684,7 +2755,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             if (!_needLogin && !_starting && _err == null && _env['planReady'] == false)
               _planNotReadyBar(),
             if (_busy) _runIsland(),
-            if (_busy && _planExpanded && _msgs.isNotEmpty && _msgs.last.confirmedPlan.isNotEmpty)
+            if (_busy && _hiddenPlan != null)
+              TextButton.icon(onPressed: _stopping ? null : _restorePlan,
+                icon: const Icon(Icons.fact_check_outlined), label: Text(tr.planWaiting)),
+            if (_busy && _active?.planStatus == 'idle')
+              Text(tr.planIdle, style: TextStyle(color: Wb.warn, fontSize: 12)),
+            if (_busy && _planExpanded && _msgs.isNotEmpty)
               _planProgress(_msgs.last),
             if (_switching) const LinearProgressIndicator(minHeight: 2),
             if (!compact && usage != null && usage.visible && !_switching && !_starting &&
@@ -3319,21 +3395,90 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
+  String _holdLabel(String reason) => switch (reason) {
+    'tools' => tr.planHeldTools,
+    'credits' => tr.planHeldCredits,
+    'failures' => tr.planHeldFailures,
+    'redirect' => tr.planChangeHint,
+    _ => tr.planPaused,
+  };
+
+  Widget _planReview(Msg m) {
+    final paused = !m.failed && (m.stopped || m.planStatus.isNotEmpty);
+    final plan = m.confirmedPlan.isNotEmpty ? m.confirmedPlan : m.proposedPlan;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (paused) Text(_holdLabel(m.planStatus), style: TextStyle(color:Wb.warn,fontSize:13)),
+      if (plan.isNotEmpty || m.tools.isNotEmpty) ...[
+        TextButton.icon(
+          onPressed: () => setState(() => m.reviewOpen = !m.reviewOpen),
+          icon: Icon(m.reviewOpen ? Icons.expand_less : Icons.fact_check_outlined, size:16),
+          label: Text(tr.planReview),
+        ),
+        if (m.reviewOpen) ...[
+          if (plan.isNotEmpty) SelectableText('${tr.planProposed}\n$plan',
+              style: TextStyle(fontSize:13, height:1.45, color:Wb.text)),
+          _planStats(m),
+          for (final tool in m.tools.where((t) => !t.isDiscovery && t.name != 'AskUserQuestion'))
+            Text('${tool.state(m)} · ${tool.displayName}',
+                maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: tool.color)),
+        ],
+      ],
+      if (paused && !_busy && _msgs.lastOrNull == m)
+        Wrap(children:[
+          TextButton.icon(
+            icon: const Icon(Icons.play_arrow, size:16),
+            onPressed: !_ready || _uploading ? null : () => _sendText(tr.planResumeText, isCmd:true),
+            label: Text(tr.planResume),
+          ),
+          TextButton(onPressed: () => _composeFocus.requestFocus(),child:Text(tr.planChange)),
+        ]),
+    ]);
+  }
+
+  Widget _planStats(Msg bot) {
+    final items = bot.tools.where((t) => !t.isDiscovery && t.name != 'AskUserQuestion').toList();
+    final done = items.where((t) => t.done && !t.failed && !t.stopped).length;
+    final fail = items.where((t) => t.failed).length;
+    return Text([
+      '${tr.planCheckpoint}  $done / $fail / ${items.length-done-fail}',
+      if (bot.credits != null) tr.turnCredits(fmtCredits(bot.credits!)),
+    ].join('  ·  '),style:TextStyle(fontSize:12,height:1.5,color:Wb.dim));
+  }
+
   Widget _planProgress(Msg bot) {
-    final recent = bot.tools.reversed.take(3);
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.symmetric(horizontal:10,vertical:4),
       decoration: BoxDecoration(color: Wb.surfaceHi, borderRadius: BorderRadius.circular(12)),
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .23),
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .24),
       child: SingleChildScrollView(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (final tool in recent)
+          Wrap(crossAxisAlignment:WrapCrossAlignment.center,children:[
+            TextButton.icon(
+              icon:const Icon(Icons.edit_note, size:18),
+              onPressed: _stopping ? null : () => _interruptPlan(true),label:Text(tr.planChange)),
+            if (bot.limits?.readOnly == true)
+              Text(tr.planReadOnly,style:TextStyle(color:Wb.accent,fontSize:12)),
+          ]),
+          _planStats(bot),
+          if (bot.limits case final limits?) ...[
+            if ((int.tryParse(limits.calls) ?? 0) > 0)
+              Text('${tr.planCallCap}  ${bot.tools.where((t) => t.name != 'AskUserQuestion').length} / ${limits.calls}',
+                  style: TextStyle(fontSize: 12, color: Wb.dim)),
+            if ((double.tryParse(limits.credits) ?? 0) > 0)
+              Text('${tr.planCreditCap}  ${limits.credits}', style: TextStyle(fontSize: 12, color: Wb.dim)),
+            if (limits.readOnly && limits.dir.isNotEmpty)
+              Text(limits.dir, style: TextStyle(fontSize: 12, color: Wb.dim)),
+          ],
+          for (final tool in bot.tools.reversed.take(3))
             Text('${tool.state(bot)} · ${tool.displayName}', maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12, color: tool.color)),
-          if (recent.isNotEmpty) Divider(color: Wb.line),
-          Text(bot.confirmedPlan, style: TextStyle(color: Wb.text, fontSize: 12.5, height: 1.45)),
+          if (bot.confirmedPlan.isNotEmpty) ...[
+            Divider(color: Wb.line),
+            Text(bot.confirmedPlan, style: TextStyle(color: Wb.text, fontSize: 12.5, height: 1.45)),
+          ],
         ]),
       ),
     );
@@ -3371,7 +3516,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               ),
             ),
           ),
-          if (bot?.confirmedPlan.isNotEmpty == true)
+          if (bot != null)
             IconButton(
               tooltip: tr.planProgress,
               visualDensity: VisualDensity.compact,
@@ -3392,6 +3537,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 ),
               ),
             ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: tr.planPauseRun,
+            icon: Icon(Icons.pause_rounded, color: Wb.accent, size: 20),
+            onPressed: _stopping ? null : () => _interruptPlan(false),
+          ),
           GestureDetector(
             onTap: _stopping ? null : _stop,
             child: Container(
@@ -3927,6 +4078,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         children: [
           if (m.thoughts.isNotEmpty) _thoughtLine(m),
           if (m.tools.isNotEmpty) _toolsLine(m),
+          if (!m.streaming && (m.confirmedPlan.isNotEmpty || m.proposedPlan.isNotEmpty ||
+              m.planStatus.isNotEmpty || m.stopped)) _planReview(m),
           if (m.text.isNotEmpty) _answerLine(m),
           if (m.text.isEmpty && !m.streaming)
             Text(
