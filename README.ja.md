@@ -4,7 +4,7 @@
 
 **スマホの中の作業を、そのまま AI に頼めます。** WorkBuddy アカウントでログインすると、端末内のファイル整理やコマンド実行、許可した範囲でのアプリ操作ができます。エンジンは Android 端末上で動くため、PC への接続や別途 API キーの設定は不要です。
 
-**[APK をダウンロード](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha84/wb-2.0.0-alpha84-arm64.apk)** · Android 8.0+ · arm64-v8a · [はじめに](#quick-start)
+**[APK をダウンロード](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk)** · Android 8.0+ · arm64-v8a · [はじめに](#quick-start)
 
 > 例えば「ダウンロードフォルダにある今週の PDF を日付順に並べて、名前が似ているものに印を付けて。まずは一覧を見せて。ファイルは移動しないで」
 
@@ -317,6 +317,17 @@ Android の通知を許可すると、通知欄で進行状況、経過時間、
 ---
 
 ## 更新履歴
+
+**2.0.0-alpha85** · Android 8.0+ · arm64-v8a · [APK をダウンロード](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk) · [リリースノート](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha85)
+
+### alpha85 · 計画の確認と実行状況
+
+alpha84 をアンインストールせずに上書きできます。
+
+- 計画カードで実行、修正、おまかせ、保留を選べます。ボタン名の引用や質問だけで計画が承認されることはありません。
+- 実行バーを開くと、承認済みの計画と直近 3 件のツールの状態が表示されます。ツールの失敗が 2 回続くと、以降の呼び出しを一時停止します。
+- プリセットはアカウント別に保存され、保存に失敗しても下書きが残ります。既存のプリセットは更新後に最初に認識したアカウントに移行します。/v1 は必要に応じて専用のエンジンを起動し、個人設定を含まないプロンプトを使うため、メモリ使用量が増える場合があります。
+- ファイルパスで始まる依頼の確認漏れ、大きな入力の誤検出、更新通知が確認画面を覆う問題を修正しました。
 
 **2.0.0-alpha84** · Android 8.0+ · arm64-v8a · [APK をダウンロード](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha84/wb-2.0.0-alpha84-arm64.apk) · [リリースノート](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha84)
 

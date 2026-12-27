@@ -20,6 +20,7 @@ class _PromptPanelState extends State<PromptPanel> {
   Map<String, dynamic>? _state;
   String? _err;
   bool _busy = false;
+  String _lastSaveError = '';
 
   @override
   void initState() {
@@ -59,11 +60,12 @@ class _PromptPanelState extends State<PromptPanel> {
     return list.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
   }
 
-  Future<void> _saveConfig(String mode, String activeId, List<Map<String, dynamic>> presets) async {
-    if (_busy) return;
+  Future<bool> _saveConfig(String mode, String activeId, List<Map<String, dynamic>> presets) async {
+    if (_busy) return false;
     setState(() => _busy = true);
     try {
       final cfg = jsonEncode({
+        if (_state?.containsKey('scope') == true) 'scope': _state!['scope'],
         'mode': mode,
         'active': activeId,
         'presets': presets
@@ -75,12 +77,26 @@ class _PromptPanelState extends State<PromptPanel> {
             .toList(),
       });
       final out = await _bridge.invokeMethod<String>('promptSave', {'config': cfg});
+      if (out == null || out.isEmpty) throw StateError('empty response');
+      final decoded = jsonDecode(out);
+      if (decoded is! Map) throw StateError('bad response');
+      if (decoded['ok'] != true) {
+        throw StateError((decoded['error'] ?? '').toString().isEmpty
+            ? 'save failed'
+            : decoded['error'].toString());
+      }
       await _applyState(out);
       _toast(tr.promptSaved);
+      return true;
     } on PlatformException catch (e) {
-      _toast(tr.promptSaveFailed(_friendly(e)));
+      _lastSaveError = _friendly(e);
+      _toast(tr.promptSaveFailed(_lastSaveError));
+      return false;
     } catch (e) {
-      _toast(tr.promptSaveFailed('$e'));
+      final detail = e is StateError ? e.message : '$e';
+      _lastSaveError = detail.isEmpty ? '$e' : detail;
+      _toast(tr.promptSaveFailed(_lastSaveError));
+      return false;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -103,7 +119,13 @@ class _PromptPanelState extends State<PromptPanel> {
     if (ok != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      final out = await _bridge.invokeMethod<String>('promptReset');
+      final out = await _bridge.invokeMethod<String>('promptReset', {'scope': _state?['scope']});
+      if (out == null || out.isEmpty) throw StateError('empty response');
+      final decoded = jsonDecode(out);
+      if (decoded is! Map) throw StateError('bad response');
+      if (decoded['ok'] != true) {
+        throw StateError((decoded['error'] ?? '').toString());
+      }
       await _applyState(out);
       _toast(tr.promptRestored);
     } catch (e) {
@@ -156,123 +178,60 @@ class _PromptPanelState extends State<PromptPanel> {
       _toast(tr.promptPresetLimit);
       return;
     }
-    final name = TextEditingController(
-        text: existing == null ? (initialName ?? '') : (existing['name'] ?? '').toString());
-    final body = TextEditingController(
-        text: existing == null ? (initialContent ?? '') : (existing['content'] ?? '').toString());
-    String? dialogError;
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) {
-          final tokens = _estimateTokens(body.text);
-          return AlertDialog(
-            backgroundColor: Wb.surface,
-            title: Text(creating ? tr.promptNewPreset : tr.promptEditPreset,
-                style: TextStyle(color: Wb.text, fontSize: 14)),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextField(
-                      controller: name,
-                      maxLength: 60,
-                      style: TextStyle(color: Wb.text, fontSize: 13),
-                      decoration: InputDecoration(
-                        labelText: tr.promptPresetName,
-                        hintText: tr.promptPresetNameHint,
-                        counterText: '',
-                        labelStyle: TextStyle(color: Wb.dim, fontSize: 12),
-                        hintStyle: TextStyle(color: Wb.dim, fontSize: 12),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: body,
-                      maxLines: 8,
-                      minLines: 5,
-                      maxLength: 20000,
-                      onChanged: (_) => setLocal(() {}),
-                      style: TextStyle(color: Wb.text, fontSize: 12.5, height: 1.5),
-                      decoration: InputDecoration(
-                        labelText: tr.promptPresetContent,
-                        hintText: tr.promptPresetContentHint,
-                        alignLabelWithHint: true,
-                        labelStyle: TextStyle(color: Wb.dim, fontSize: 12),
-                        hintStyle: TextStyle(color: Wb.dim, fontSize: 12),
-                      ),
-                    ),
-                    Text(tr.promptTokens(tokens.toString(), body.text.length.toString()),
-                        style: TextStyle(color: Wb.dim, fontSize: 11)),
-                    if (dialogError != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(dialogError!,
-                            style: TextStyle(color: Wb.err, fontSize: 11.5)),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr.cancel)),
-              FilledButton(
-                onPressed: () {
-                  String? err;
-                  if (name.text.trim().isEmpty) {
-                    err = tr.promptNameRequired;
-                  } else if (body.text.trim().isEmpty) {
-                    err = tr.promptContentRequired;
-                  }
-                  if (err != null) {
-                    setLocal(() => dialogError = err);
-                    return;
-                  }
-                  Navigator.pop(ctx, true);
-                },
-                child: Text(tr.save),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    if (saved != true) return;
-    final n = name.text.trim();
-    // 保留用户原文：只校验是否纯空白，不裁剪首尾空白或改写换行。
-    final c = body.text.replaceAll('\r\n', '\n');
-    if (n.isEmpty) {
-      _toast(tr.promptNameRequired);
-      return;
-    }
-    if (c.trim().isEmpty) {
-      _toast(tr.promptContentRequired);
-      return;
-    }
-    final list = _presets.map((e) => Map<String, dynamic>.from(e)).toList();
-    var active = (_state?['activePresetId'] ?? '').toString();
-    var mode = (_state?['mode'] ?? 'default').toString();
-    if (creating) {
-      final id = 'p_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
-      list.add({'id': id, 'name': n, 'content': c});
-      active = id;
-      if (modeOnSave != null) {
-        mode = modeOnSave;
-      } else if (mode == 'default') {
-        mode = 'append';
+    var prefillName = existing == null ? (initialName ?? '') : (existing['name'] ?? '').toString();
+    var prefillContent = existing == null ? (initialContent ?? '') : (existing['content'] ?? '').toString();
+    String? carryError;
+    while (true) {
+      final result = await showDialog<Map<String, String>>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _PresetEditorDialog(
+          creating: creating,
+          initialName: prefillName,
+          initialContent: prefillContent,
+          initialError: carryError,
+          busy: _busy,
+        ),
+      );
+      if (result == null) return;
+      final n = result['name'] ?? '';
+      final c = result['content'] ?? '';
+      if (n.isEmpty) {
+        _toast(tr.promptNameRequired);
+        return;
       }
-    } else {
-      final id = (existing['id'] ?? '').toString();
-      for (var i = 0; i < list.length; i++) {
-        if ((list[i]['id'] ?? '').toString() == id) {
-          list[i] = {'id': id, 'name': n, 'content': c};
+      if (c.trim().isEmpty) {
+        _toast(tr.promptContentRequired);
+        return;
+      }
+      final list = _presets.map((e) => Map<String, dynamic>.from(e)).toList();
+      var active = (_state?['activePresetId'] ?? '').toString();
+      var mode = (_state?['mode'] ?? 'default').toString();
+      if (creating) {
+        final id = 'p_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+        list.add({'id': id, 'name': n, 'content': c});
+        active = id;
+        if (modeOnSave != null) {
+          mode = modeOnSave;
+        } else if (mode == 'default') {
+          mode = 'append';
+        }
+      } else {
+        final id = (existing['id'] ?? '').toString();
+        for (var i = 0; i < list.length; i++) {
+          if ((list[i]['id'] ?? '').toString() == id) {
+            list[i] = {'id': id, 'name': n, 'content': c};
+          }
         }
       }
+      final ok = await _saveConfig(mode, active, list);
+      if (ok) return;
+      // 保存失败：保留草稿并重新打开编辑框，显示错误供重试或复制内容。
+      prefillName = n;
+      prefillContent = c;
+      carryError = _lastSaveError.isEmpty ? tr.promptSaveFailed('') : _lastSaveError;
+      if (!mounted) return;
     }
-    await _saveConfig(mode, active, list);
   }
 
   Future<void> _copyDefaultAsPreset() async {
@@ -318,7 +277,20 @@ class _PromptPanelState extends State<PromptPanel> {
     final s = _state;
     if (s == null) return;
     final text = (s['effectivePrompt'] ?? '').toString();
-    if (text.isEmpty) return;
+    if (text.isEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: Wb.surface,
+          content: Text(tr.promptPreviewMissing,
+              style: TextStyle(color: Wb.dim, fontSize: 12.5, height: 1.5)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.close)),
+          ],
+        ),
+      );
+      return;
+    }
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -463,6 +435,14 @@ class _PromptPanelState extends State<PromptPanel> {
         Text(tr.promptIntro, style: TextStyle(color: Wb.dim, fontSize: 11.5, height: 1.5)),
         const SizedBox(height: 4),
         Text(tr.promptScopeNote, style: TextStyle(color: Wb.dim, fontSize: 11, height: 1.5)),
+        if (s['accountScoped'] == true) ...[
+          const SizedBox(height: 4),
+          Text(tr.promptAccountScoped, style: TextStyle(color: Wb.dim, fontSize: 11, height: 1.5)),
+        ],
+        if (s['fileMatchesConfig'] == false) ...[
+          const SizedBox(height: 6),
+          Text(tr.promptPreviewOutdated, style: TextStyle(color: Wb.err, fontSize: 11.5, height: 1.5)),
+        ],
         const SizedBox(height: 12),
         Text(tr.promptMode,
             style: TextStyle(color: Wb.text, fontSize: 12, fontWeight: FontWeight.w600)),
@@ -658,6 +638,132 @@ class _PromptPanelState extends State<PromptPanel> {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+/// 预设编辑弹窗：控制器由弹窗自身持有并在路由完全移除后释放，避免关闭动画期间被提前 dispose。
+class _PresetEditorDialog extends StatefulWidget {
+  const _PresetEditorDialog({
+    required this.creating,
+    required this.initialName,
+    required this.initialContent,
+    required this.initialError,
+    required this.busy,
+  });
+
+  final bool creating;
+  final String initialName;
+  final String initialContent;
+  final String? initialError;
+  final bool busy;
+
+  @override
+  State<_PresetEditorDialog> createState() => _PresetEditorDialogState();
+}
+
+class _PresetEditorDialogState extends State<_PresetEditorDialog> {
+  late final TextEditingController _name;
+  late final TextEditingController _body;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _name = TextEditingController(text: widget.initialName);
+    _body = TextEditingController(text: widget.initialContent);
+    _error = widget.initialError;
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _body.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = _PromptPanelState._estimateTokens(_body.text);
+    return AlertDialog(
+      backgroundColor: Wb.surface,
+      title: Text(widget.creating ? tr.promptNewPreset : tr.promptEditPreset,
+          style: TextStyle(color: Wb.text, fontSize: 14)),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _name,
+                enabled: !widget.busy,
+                maxLength: 60,
+                style: TextStyle(color: Wb.text, fontSize: 13),
+                decoration: InputDecoration(
+                  labelText: tr.promptPresetName,
+                  hintText: tr.promptPresetNameHint,
+                  counterText: '',
+                  labelStyle: TextStyle(color: Wb.dim, fontSize: 12),
+                  hintStyle: TextStyle(color: Wb.dim, fontSize: 12),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _body,
+                enabled: !widget.busy,
+                maxLines: 8,
+                minLines: 5,
+                maxLength: 20000,
+                onChanged: (_) => setState(() {}),
+                style: TextStyle(color: Wb.text, fontSize: 12.5, height: 1.5),
+                decoration: InputDecoration(
+                  labelText: tr.promptPresetContent,
+                  hintText: tr.promptPresetContentHint,
+                  alignLabelWithHint: true,
+                  labelStyle: TextStyle(color: Wb.dim, fontSize: 12),
+                  hintStyle: TextStyle(color: Wb.dim, fontSize: 12),
+                ),
+              ),
+              Text(tr.promptTokens(tokens.toString(), _body.text.length.toString()),
+                  style: TextStyle(color: Wb.dim, fontSize: 11)),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(_error!, style: TextStyle(color: Wb.err, fontSize: 11.5)),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: widget.busy ? null : () => Navigator.pop(context),
+            child: Text(tr.cancel)),
+        FilledButton(
+          onPressed: widget.busy
+              ? null
+              : () {
+                  String? err;
+                  if (_name.text.trim().isEmpty) {
+                    err = tr.promptNameRequired;
+                  } else if (_body.text.trim().isEmpty) {
+                    err = tr.promptContentRequired;
+                  }
+                  if (err != null) {
+                    setState(() => _error = err);
+                    return;
+                  }
+                  Navigator.pop(context, {
+                    'name': _name.text.trim(),
+                    'content': _body.text.replaceAll('\r\n', '\n'),
+                  });
+                },
+          child: Text(tr.save),
+        ),
+      ],
     );
   }
 }

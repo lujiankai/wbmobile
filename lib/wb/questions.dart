@@ -26,14 +26,19 @@ class AskQuestion {
   const AskQuestion({
     required this.id,
     required this.text,
+    required this.header,
     required this.options,
     required this.multiple,
   });
 
   final String id;
   final String text;
+  final String header;
   final List<QuestionOption> options;
   final bool multiple;
+
+  /// App 渲染的独立计划卡：模型必须用固定 header 提交计划，选项标签不参与决定。
+  bool get isPlan => header.trim() == 'WB_PLAN';
 
   static List<AskQuestion> parse(Object? raw) {
     if (raw is! List) return const [];
@@ -66,6 +71,7 @@ class AskQuestion {
         AskQuestion(
           id: id,
           text: text.isEmpty ? (item['header'] ?? '').toString().trim() : text,
+          header: (item['header'] ?? '').toString().trim(),
           options: options is List
               ? options
                     .map(QuestionOption.parse)

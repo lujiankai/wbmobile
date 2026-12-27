@@ -21,6 +21,8 @@ final class Engine {
     // v3：随包补充 product.external.json（国际版登录域名），旧装机也需要重新解包一次
     private static final String ENGINE_VER = "3";
     static final int PORT = 8891;
+    /** /v1 外部兼容接口的独立引擎端口：使用单独的中性系统提示词文件。 */
+    static final int EXT_PORT = 8892;
     private static final String TAG = "WbEngine";
     private static volatile String lastError;
     private static Process proc;
@@ -96,9 +98,17 @@ final class Engine {
     }
 
     static boolean healthy() {
+        return healthAt(PORT);
+    }
+
+    static boolean externalHealthy() {
+        return healthAt(EXT_PORT);
+    }
+
+    private static boolean healthAt(int port) {
         HttpURLConnection conn = null;
         try {
-            conn = (HttpURLConnection) new URL("http://127.0.0.1:8891/api/v1/health").openConnection(java.net.Proxy.NO_PROXY);
+            conn = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/api/v1/health").openConnection(java.net.Proxy.NO_PROXY);
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(900);
             conn.setReadTimeout(1500);
@@ -119,9 +129,13 @@ final class Engine {
     }
 
     static boolean ours(String str) {
+        return oursAt(PORT, str);
+    }
+
+    private static boolean oursAt(int port, String str) {
         HttpURLConnection conn = null;
         try {
-            conn = (HttpURLConnection) new URL("http://127.0.0.1:8891/api/v1/auth/login").openConnection(java.net.Proxy.NO_PROXY);
+            conn = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/api/v1/auth/login").openConnection(java.net.Proxy.NO_PROXY);
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(900);
             conn.setReadTimeout(1500);
@@ -149,13 +163,15 @@ final class Engine {
             lastError = null;
             String password = password(context);
             removeLegacyPasswords(context);
-            // 即使引擎已在运行，也确保计划确认钩子已就位（下次引擎读取设置时生效）。
-            try {
-                PlanHooks.ensure(context, homeDir(context),
-                        new File(context.getApplicationInfo().nativeLibraryDir, "libnode.so"));
-            } catch (Throwable ignored) {
-            }
+            File nodeBinary = new File(context.getApplicationInfo().nativeLibraryDir, "libnode.so");
+            // 引擎已在运行时也要确认计划钩子脚本与 settings 条目就绪且版本正确；未就绪不当作已受保护。
             if (ours(password)) {
+                boolean ready = PlanHooks.ensure(context, homeDir(context), nodeBinary);
+                PlanGate.setProtectionReady(ready, ready ? "" : "计划保护未就绪，请点击重试");
+                if (!ready) {
+                    lastError = "计划保护未就绪，请点击重试";
+                    return null;
+                }
                 return password(context);
             }
             if (healthy()) {
@@ -164,7 +180,8 @@ final class Engine {
                 return null;
             }
             if (proc != null && proc.isAlive()) {
-                return password(context);
+                lastError = "引擎正在启动，请稍后重试";
+                return null;
             }
             int level = Priv.level(context);
             File home = homeDir(context, level);
@@ -196,7 +213,12 @@ final class Engine {
                 // 启动前按当前环境/预设/记忆开关写入分层系统提示词文件；
                 // 引擎通过 --system-prompt-file 读取，且每次模型请求会重新读文件。
                 PromptManager.syncForEngineStart(context, home, useMemory);
-                PlanHooks.ensure(context, home, file);
+                boolean hookReady = PlanHooks.ensure(context, home, file);
+                PlanGate.setProtectionReady(hookReady, hookReady ? "" : "计划保护未就绪，请点击重试");
+                if (!hookReady) {
+                    lastError = "计划保护未就绪，请点击重试";
+                    return null;
+                }
                 ProcessBuilder launch = new ProcessBuilder("/system/bin/sh", "-c",
                         buildScript(context, home, file, file2, useMemory));
                 launch.redirectErrorStream(true);
@@ -232,8 +254,100 @@ final class Engine {
         }
     }
 
-    private static String buildPrivBin(File file, File file2, int i) {
-        String absolutePath = new File(file, ".wb-bin").getAbsolutePath();
+    /** 用户点击「重试」：重新安装并核验计划钩子，恢复就绪标记后刷新提示词环境。 */
+    static synchronized boolean repairPlan(Context context) {
+        if (context == null) return false;
+        try {
+            File node = new File(context.getApplicationInfo().nativeLibraryDir, "libnode.so");
+            File home = homeDir(context);
+            boolean ready = PlanHooks.ensure(context, home, node);
+            PlanGate.setProtectionReady(ready, ready ? "" : "计划保护未就绪，请点击重试");
+            if (ready) {
+                lastError = null;
+                PromptManager.refreshAsync(context);
+            }
+            return ready;
+        } catch (Throwable th) {
+            PlanGate.setProtectionReady(false, "计划保护未就绪，请点击重试");
+            return false;
+        }
+    }
+
+    /**
+     * 按需启动 /v1 外部接口的独立引擎（端口 8892），只加载中性提示词文件，
+     * 不读取个人预设/记忆，与主会话并发时不会轮流改写同一个提示词文件。
+     */
+    static synchronized boolean ensureExternal(Context context) {
+        if (context == null) return false;
+        try {
+            String password = password(context);
+            if (externalHealthy()) return oursAt(EXT_PORT, password);
+            WbAcpClient.external().reset();
+            File node = new File(context.getApplicationInfo().nativeLibraryDir, "libnode.so");
+            File script = new File(engineDir(context), "codebuddy-lite-wb.mjs");
+            if (!node.isFile() || !script.isFile()) return false;
+            File home = homeDir(context);
+            PromptManager.syncExternalForStart(context, home, memoryEnabled(context));
+            ProcessBuilder launch = new ProcessBuilder("/system/bin/sh", "-c",
+                    buildExternalScript(context, home, node, script));
+            launch.redirectErrorStream(true);
+            launch.environment().put("CODEBUDDY_GATEWAY_PASSWORD", password);
+            launch.environment().put("WB_PRIV_TOKEN", LocalServer.keys().exec);
+            launch.environment().put("WB_MCP_TOKEN", LocalServer.keys().mcp);
+            readProcess(launch.start(), 2000L);
+            for (int i = 0; i < 80 && !externalHealthy(); i++) {
+                try {
+                    Thread.sleep(250L);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+            boolean ok = externalHealthy() && oursAt(EXT_PORT, password);
+            if (!ok) GwLog.i("external engine not ready on " + EXT_PORT);
+            return ok;
+        } catch (Throwable th) {
+            GwLog.i("external engine start failed: " + th.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    private static String buildExternalScript(Context context, File home, File node, File script) {
+        String absolutePath = home.getAbsolutePath();
+        String tmp = new File(context.getCacheDir(), "tmp").getAbsolutePath();
+        StringBuilder sb = new StringBuilder(2048);
+        sb.append("exec 2>&1\n");
+        sb.append("export HOME='").append(absolutePath).append("'\n");
+        sb.append("export LD_LIBRARY_PATH='").append(libDir(context).getAbsolutePath()).append("'\n");
+        sb.append("export TMPDIR='").append(tmp).append("'\n");
+        sb.append("export OPENSSL_CONF=/dev/null\n");
+        sb.append("export SSL_CERT_DIR=/system/etc/security/cacerts\n");
+        sb.append("export SHELL=/system/bin/sh\n");
+        sb.append("export NODE_ENV=production\n");
+        sb.append("export BASH_DEFAULT_TIMEOUT_MS=600000\n");
+        sb.append("export BASH_MAX_TIMEOUT_MS=1800000\n");
+        sb.append("export PATH='/system/bin:/system/xbin'\n");
+        // 外部接口引擎固定关闭引擎原生自动记忆，且提示词文件为独立中性版本。
+        sb.append("export CODEBUDDY_DISABLE_AUTO_MEMORY=1\n");
+        sb.append("export CODEBUDDY_MEMORY_RELEVANCE_DISABLED=1\n");
+        sb.append("export CODEBUDDY_MEMORY_EXTRACTION_DISABLED=1\n");
+        sb.append("export CODEBUDDY_CODE_DISABLE_AUTO_MEMORY=1\n");
+        sb.append("export CODEBUDDY_TEAM_MEMORY_ENABLED=0\n");
+        sb.append("export CODEBUDDY_TYPED_MEMORY_ENABLED=false\n");
+        sb.append("umask 077\nmkdir -p \"$HOME/.codebuddy\" \"$TMPDIR\" || exit 1\n");
+        sb.append(buildPrivBin(home, node, LocalServer.currentPort(), ".wb-bin-external"));
+        sb.append("cd /sdcard 2>/dev/null || cd /\n");
+        sb.append("NOHUP=nohup; command -v nohup >/dev/null 2>&1 || NOHUP=\n");
+        sb.append("$NOHUP '").append(node.getAbsolutePath()).append("' '")
+                .append(script.getAbsolutePath()).append("' --serve --host 127.0.0.1 --port ")
+                .append(EXT_PORT).append(" --auth password")
+                .append(PromptManager.externalLaunchArgs(home)).append(" >/dev/null 2>&1 &\n");
+        sb.append("echo WBOk\n");
+        return sb.toString();
+    }
+
+    private static String buildPrivBin(File file, File file2, int i, String binDir) {
+        String absolutePath = new File(file, binDir).getAbsolutePath();
         StringBuilder sb = new StringBuilder(2048);
         sb.append("export WB_PRIV_PORT=").append(i).append("\n");
         sb.append("export WB_NODE='").append(file2.getAbsolutePath()).append("'\n");
@@ -292,7 +406,7 @@ final class Engine {
             sb.append("export CODEBUDDY_TYPED_MEMORY_ENABLED=false\n");
         }
         sb.append("umask 077\nmkdir -p \"$HOME/.codebuddy\" \"$TMPDIR\" || exit 1\n");
-        sb.append(buildPrivBin(file, file2, LocalServer.currentPort()));
+        sb.append(buildPrivBin(file, file2, LocalServer.currentPort(), ".wb-bin"));
         sb.append("cd /sdcard 2>/dev/null || cd /\n");
         sb.append("NOHUP=nohup; command -v nohup >/dev/null 2>&1 || NOHUP=\n");
         sb.append("$NOHUP '").append(file2.getAbsolutePath()).append("' ").append("'").append(file3.getAbsolutePath()).append("' ").append("--serve --host 127.0.0.1 --port ").append(PORT).append(" --auth password")
@@ -363,6 +477,7 @@ final class Engine {
 
     static void stop(Context context) {
         lastStopAt = System.currentTimeMillis();
+        WbAcpClient.external().reset();
         if (proc != null) {
             try {
                 proc.destroy();

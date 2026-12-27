@@ -4,7 +4,7 @@
 
 **让 AI 直接在你的安卓手机上干活。** 登录 WorkBuddy 账号，就能让它整理本机文件、运行命令，或在授权后操作 App。任务引擎跑在手机上，无需连接电脑，也不用另填 API Key。
 
-**[下载 APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha84/wb-2.0.0-alpha84-arm64.apk)** · Android 8.0+ · arm64-v8a · [快速上手](#quick-start)
+**[下载 APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk)** · Android 8.0+ · arm64-v8a · [快速上手](#quick-start)
 
 > “把手机下载目录里这周的 PDF 按日期列成表，标出文件名相似的几组。先给我看清单，别移动文件。”
 
@@ -766,6 +766,17 @@ http://127.0.0.1:3846/
 ---
 
 ## 版本记录
+
+**2.0.0-alpha85** · Android 8.0+ · arm64-v8a · [下载 APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk) · [更新说明](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha85)
+
+### alpha85 · 计划确认与执行进度
+
+可直接覆盖安装 alpha84，无需卸载。
+
+- 新任务通过计划卡确认。选择「我来调整」可以直接输入修改意见，提问和引用按钮文字不会被当作批准。
+- 展开运行栏可查看已确认的计划和最近三次工具状态。连续收到两次工具失败报告时，应用暂停后续调用。
+- 预设按账号保存，保存失败保留草稿。升级前的预设会迁移到首次识别的账号。/v1 按需启动独立引擎，使用中性提示词，可能增加内存占用。
+- 修复以手机文件路径开头的任务跳过确认、大段内容误被拦截和更新提示遮挡决定弹窗的问题。
 
 **2.0.0-alpha84** · Android 8.0+ · arm64-v8a · [下载 APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha84/wb-2.0.0-alpha84-arm64.apk) · [更新说明](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha84)
 

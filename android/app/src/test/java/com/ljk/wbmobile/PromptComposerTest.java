@@ -148,5 +148,45 @@ public class PromptComposerTest {
         assertTrue(p.contains("你来决定"));
         assertTrue(p.contains("先不做"));
         assertTrue(p.contains("关闭弹窗、切后台、未回复都不视为同意"));
+        // 进度与两步无进展暂停属于固定层：替换模式也必须保留
+        assertTrue(p.contains("执行进度与无进展暂停"));
+        assertTrue(p.contains("连续两次同类失败"));
+        assertTrue(p.contains("WB_PLAN"));
+        assertTrue(p.contains("wb:plan:approve"));
+    }
+
+    @Test public void replaceModeKeepsProgressAndScopeChangeRules() {
+        PromptEnv e = env(false, Priv.APP, "应用自身", 10234, false);
+        String replaced = PromptComposer.compose(e, false, "replace", "只回答简短").effective;
+        assertTrue(replaced.contains("执行进度与无进展暂停"));
+        assertTrue(replaced.contains("连续两次同类失败"));
+        assertTrue(replaced.contains("其它超出已确认计划的影响"));
+        assertTrue(replaced.contains("WB_PLAN"));
+        assertTrue(replaced.contains("只回答简短"));
+        assertFalse(replaced.contains(DEFAULT_MARKER));
+    }
+
+    @Test public void externalNeutralPromptHasNoPersonalOrPlanCardContent() {
+        PromptEnv e = env(true, Priv.ADB, "无线ADB（shell）", 2000, true);
+        PromptComposer.Layered ex = PromptComposer.composeExternal(e);
+        String p = ex.effective;
+        assertTrue(p.contains("外部接口模式"));
+        assertTrue(p.contains("执行进度与无进展暂停"));
+        assertTrue(p.contains("<wb_behavior mode=\"external\">"));
+        assertFalse(p.contains(DEFAULT_MARKER));
+        assertFalse(p.contains("<wb_memory_rules>"));
+        assertFalse(p.contains("任务计划确认（应用强制拦截）"));
+        assertFalse(p.contains("WB_PLAN"));
+        assertTrue(p.contains("智能记忆: 未开启"));
+        assertTrue(p.contains("当前实际特权通道: 无线ADB（shell）"));
+    }
+
+    @Test public void passiveRootStateIsShownAsUnchecked() {
+        PromptEnv e = env(false, Priv.APP, "应用自身", 10234, false);
+        e.rootChecked = false;
+        e.rootAvailable = false;
+        String p = PromptComposer.compose(e, false, "default", "").effective;
+        assertTrue(p.contains("root=未检查"));
+        assertFalse(p.contains("root=不可用"));
     }
 }

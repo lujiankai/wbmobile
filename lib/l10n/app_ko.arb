@@ -867,7 +867,7 @@
   "promptActive": "사용 중",
   "promptDelete": "프리셋 삭제",
   "promptDeleteConfirm": "프리셋 \"{p1}\"을(를) 삭제할까요?",
-  "promptSaved": "저장했습니다. 다음 모델 요청부터 적용됩니다",
+  "promptSaved": "프리셋을 저장하고 프롬프트 파일을 업데이트했습니다",
   "promptSaveFailed": "저장 실패: {p1}",
   "promptPreview": "현재 적용 중인 프롬프트 보기",
   "promptPreviewTitle": "현재 실제 적용 중인 프롬프트",
@@ -895,13 +895,40 @@
   "promptPresetLimit": "프리셋 수 상한에 도달했습니다",
   "promptCopyDefault": "기본 내용 복사 후 편집",
   "promptDefaultCopyName": "기본 동작 사본",
-  "promptScopeNote": "앱 전체 적용: 같은 엔진의 모든 메인 세션과 /v1 호환 세션이 이 프롬프트와 프리셋을 공유하며 계정별·세션별로 분리할 수 없습니다. 도구 권한은 앱이 강제하며 프롬프트 수정으로 권한이 늘지 않습니다.",
+  "promptScopeNote": "프리셋은 WorkBuddy 계정별로 분리 저장됩니다. /v1 호환 요청은 독립 엔진과 중성 프롬프트를 사용하며 기기 프리셋이나 기억을 읽지 않습니다. 메인 채팅은 현재 계정의 프리셋과 실시간 환경을 사용합니다. 권한은 앱이 강제하며 프롬프트를 수정해도 권한이 늘지 않습니다.",
   "updateTitle": "새 버전 {versionName} 사용 가능",
-  "@updateTitle": {"placeholders": {"versionName": {"type": "String"}}},
+  "@updateTitle": {
+    "placeholders": {
+      "versionName": {
+        "type": "String"
+      }
+    }
+  },
   "updateNotes": "업데이트 내용",
   "updateNoNotes": "업데이트 내용이 없습니다.",
   "updateHint": "브라우저에서 APK를 다운로드합니다. 다운로드가 끝나면 현재 버전 위에 설치하세요.",
   "updateNow": "지금 업데이트",
   "updateSkip": "이 버전 건너뛰기",
-  "updateLater": "나중에"
+  "updateLater": "나중에",
+  "planProgress": "승인된 계획 및 최근 도구 보기",
+  "planSendFailed": "답변을 보내지 못했습니다. 다시 시도하세요.",
+  "planCardTitle": "계획 확인",
+  "planApprove": "계획대로 실행",
+  "planAdjust": "직접 조정",
+  "planDelegate": "맡기기",
+  "planPause": "지금은 안 함",
+  "planAdjustHint": "조정할 단계, 범위 또는 방법을 입력하세요",
+  "planSubmitAdjust": "조정 보내기",
+  "planNote": "이 카드의 버튼만 결정으로 처리됩니다. 자유 입력은 조정이나 설명으로만 처리되며 실행을 승인하지 않습니다.",
+  "promptPreviewOutdated": "미리보기가 저장된 설정과 일치하지 않는 이전 프롬프트 파일을 표시하고 있습니다.",
+  "promptPreviewMissing": "디스크에 프롬프트 파일이 아직 없어 미리보기가 비어 있습니다.",
+  "promptAccountScoped": "프리셋은 WorkBuddy 계정별로 분리 저장됩니다. /v1 호환 요청은 독립된 중성 프롬프트를 사용하며 기기 프리셋이나 기억을 읽지 않습니다.",
+  "promptGlobalNote": "기기 공통 실행 프롬프트와 도구 프로토콜은 앱이 계속 관리하며, 프리셋을 수정해도 새 권한이 생기지 않습니다.",
+  "updateOpenFailed": "다운로드 링크를 열 수 없습니다",
+  "updateRetry": "다시 시도",
+  "updateCopyLink": "링크 복사",
+  "updateCopied": "링크를 복사했습니다",
+  "updateReleasePage": "릴리스 페이지 열기",
+  "planNotReady": "계획 보호가 준비되지 않아 도구 호출이 일시 중지되었습니다.",
+  "planRetry": "다시 시도"
 }

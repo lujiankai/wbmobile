@@ -3,35 +3,45 @@ package com.ljk.wbmobile;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 任务计划确认状态机（纯 Java，不依赖 Android，便于单测）。
  *
- * 交互协议：
- *  1. 用户发出新任务（App 调用 {@link #beginTask}），该会话推进任务代（generation），
- *     清空上一任务遗留的待回答计划提问编号并进入 WAITING；
- *  2. 引擎 PreToolUse 钩子对除 AskUserQuestion 以外的工具调用询问本类：
- *       - WAITING / ADJUST / PAUSED → 拒绝并给出给模型看的说明；
- *       - 用户明确委托（首句即委托，或问答里选择“你来决定”）→ DELEGATED，允许执行；
- *       - 用户确认（“按计划执行”）→ APPROVED，本任务后续工具都放行；
- *       - AskUserQuestion 始终放行，并记录该工具调用编号（当前任务代）；
- *  3. 用户对 AskUserQuestion 的回答在 App 回传引擎成功时同步到这里
- *     （{@link #onQuestionResolved}）。回答必须匹配本任务代记录过的工具调用编号，
- *     并一次性消费；旧任务、回放、重复或晚到的回答不会批准新任务。
+ * 协议（App 主导决定，不信任自由文本）：
+ *  1. 用户发出新的任务消息（{@link #beginTask}）：推进任务代、作废旧计划提问与旧批准，进入 WAITING。
+ *     只豁免已注册且不执行工具的控制命令（如 /compact）；以 / 开头的文件路径按普通任务处理。
+ *  2. 模型通过 AskUserQuestion（header=WB_PLAN）提交计划卡。App 识别后自行渲染四个本地化按钮，
+ *     回答只提交固定值：wb:plan:approve / wb:plan:delegate / wb:plan:adjust\n原文 / wb:plan:pause。
+ *     计划卡每次到达都会推进计划版本、冻结旧批准并记录本次调用编号。
+ *  3. PreToolUse 钩子（{@link #denyReason}）对除 AskUserQuestion 外的工具校验：
+ *     只有当前任务代、当前计划版本、且由匹配的调用编号换来的 APPROVED/DELEGATED 才放行。
+ *  4. 回答回传（{@link #onQuestionResolved}）必须带匹配的 toolCallId，且一次性消费；
+ *     缺少编号、过期、回放、重复、旧任务代的回答一律忽略。自由文本永远不会被当作批准或委托，
+ *     只按停止优先（PAUSED）或调整/解释（ADJUST）处理。
+ *  5. 普通 AskUserQuestion（header 不是 WB_PLAN）只是澄清，不记录为计划提问、也不冻结已批准计划。
  *
- * 否定表达（如“不要按计划执行，只解释”）不算同意/停止/委托；
- * 计划确认只是应用层的执行策略，不改变系统权限；真实授权仍由原有权限流程控制。
- * 只跟踪通过 App 主会话发出的任务（beginTask 登记过的 session），/v1 等独立会话不拦截。
+ * 只拦截通过 App 主会话发出的任务（{@link #registerMain} / beginTask）；/v1 等独立会话不经过计划卡，
+ * 由独立的中性提示词与权限流程约束，不在这里拦截。
  */
 final class PlanGate {
     private PlanGate() {}
 
     enum Phase { WAITING, ADJUST, APPROVED, DELEGATED, PAUSED }
+
+    static final String HEADER = "WB_PLAN";
+    static final String TOKEN_PREFIX = "wb:plan:";
+    static final String TOKEN_APPROVE = "wb:plan:approve";
+    static final String TOKEN_ADJUST = "wb:plan:adjust";
+    static final String TOKEN_DELEGATE = "wb:plan:delegate";
+    static final String TOKEN_PAUSE = "wb:plan:pause";
 
     static final class State {
         Phase phase = Phase.WAITING;
@@ -39,16 +49,87 @@ final class PlanGate {
         String lastPrompt = "";
         long updatedAt = 0;
         int generation = 0;
-        final LinkedHashSet<String> pendingQuestions = new LinkedHashSet<>();
+        /** 计划版本：每次任务或每次提交 WB_PLAN 计划卡都会递增，用于让旧批准失效。 */
+        int planVersion = 0;
+        /** 当前批准绑定的计划版本；-1 表示无有效批准。 */
+        int approvedVersion = -1;
+        /** 当前任务代待回答的计划提问：callId -> planVersion。 */
+        final LinkedHashMap<String, Integer> pendingPlans = new LinkedHashMap<>();
+        /** 已批准任务内连续失败的工具次数；任何一次成功都会重置。 */
+        int consecutiveFailures = 0;
+        final LinkedHashSet<String> activeCalls = new LinkedHashSet<>();
     }
 
     private static final int MAX_SESSIONS = 32;
-    private static final int MAX_PENDING_CALLS = 8;
+    private static final int MAX_MAIN_SESSIONS = 64;
     private static final Map<String, State> STATES = new LinkedHashMap<>();
+    private static final Set<String> MAIN_SESSIONS = new LinkedHashSet<>();
+    private static final Set<String> EXTERNAL_SESSIONS = new HashSet<>();
+    static synchronized void registerExternal(String sid) {
+        if (clean(sid).isEmpty() || MAIN_SESSIONS.contains(sid) || STATES.containsKey(sid))
+            throw new IllegalArgumentException("外部会话编号冲突");
+        EXTERNAL_SESSIONS.add(sid);
+    }
+
+    static synchronized void closeExternal(String sid) {
+        EXTERNAL_SESSIONS.remove(sid);
+    }
+
     private static String lastSession = "";
+    private static volatile boolean protectionReady = false;
+    private static volatile String protectionError = "";
+
+    /** 不执行工具、不改变计划状态的控制命令白名单。 */
+    private static final Set<String> CONTROL_COMMANDS = new HashSet<>(Arrays.asList(
+            "/compact", "/clear", "/help", "/model", "/status", "/cost", "/skills"));
 
     private static String clean(String s) {
         return s == null ? "" : s.trim();
+    }
+
+    /** 引擎启动 / 恢复前台时由 PlanHooks.ensure 的结果设置；未就绪时主会话工具一律拒绝。 */
+    static synchronized void setProtectionReady(boolean ready, String error) {
+        protectionReady = ready;
+        protectionError = ready || error == null ? "" : error;
+    }
+
+    static boolean isProtectionReady() {
+        return protectionReady;
+    }
+
+    static String protectionError() {
+        return protectionError;
+    }
+
+    /** 登记手机主会话（由 App 主聊天创建/恢复会话时调用）；未知会话按 /v1 外部策略放行。 */
+    static synchronized void registerMain(String sessionId) {
+        String sid = clean(sessionId);
+        if (sid.isEmpty()) return;
+        EXTERNAL_SESSIONS.remove(sid);
+        MAIN_SESSIONS.remove(sid);
+        MAIN_SESSIONS.add(sid);
+        while (MAIN_SESSIONS.size() > MAX_MAIN_SESSIONS) {
+            Iterator<String> it = MAIN_SESSIONS.iterator();
+            it.next();
+            it.remove();
+        }
+    }
+
+    static synchronized boolean isMainSession(String sessionId) {
+        return MAIN_SESSIONS.contains(clean(sessionId));
+    }
+
+    static synchronized void forgetMain(String sessionId) {
+        MAIN_SESSIONS.remove(clean(sessionId));
+    }
+
+    static boolean isControlCommand(String text) {
+        String t = clean(text);
+        if (!t.startsWith("/")) return false;
+        int end = 0;
+        while (end < t.length() && !Character.isWhitespace(t.charAt(end))) end++;
+        String head = t.substring(0, end).toLowerCase(Locale.ROOT);
+        return CONTROL_COMMANDS.contains(head);
     }
 
     private static State state(String sessionId) {
@@ -68,141 +149,237 @@ final class PlanGate {
     }
 
     /**
-     * App 发送一条新的用户消息时调用。斜杠命令不改变当前任务状态；
-     * “继续/接着做/continue”（未被否定时）继承本会话已有的待确认或已确认状态（暂停除外）。
-     * 每次新的用户消息都会推进任务代并清空上一任务的待回答提问编号。
+     * App 发送一条新的用户消息时调用。
+     *
+     *  - 已注册的控制命令（如 /compact）不改变当前任务状态与批准；
+     *  - 其他消息（包括以 / 开头的文件路径）都是新任务：推进任务代、作废旧提问/旧批准并等待计划卡；
+     *  - 只有完全匹配的短“继续/continue”才继承未暂停的已有状态（暂停后仍需重新计划）。
      */
     static synchronized void beginTask(String sessionId, String text) {
         String sid = clean(sessionId);
         if (sid.isEmpty()) return;
         String t = clean(text);
-        if (t.startsWith("/")) return;
+        if (isControlCommand(t)) return;
+        registerMain(sid);
         lastSession = sid;
         State st = state(sid);
         st.lastPrompt = t.length() > 200 ? t.substring(0, 200) : t;
         st.updatedAt = System.currentTimeMillis();
         st.generation++;
-        st.pendingQuestions.clear();
-        if (isContinuation(t) && st.phase != Phase.PAUSED) {
-            // 继续上一条任务：保留已确认/待确认/调整状态，不悄悄换成新任务。
-            if (st.phase == Phase.ADJUST) st.phase = Phase.WAITING;
+        st.activeCalls.clear();
+        st.pendingPlans.clear();
+        if (isContinuationExact(t)) {
+            if (st.phase == Phase.PAUSED) {
+                st.phase = Phase.WAITING;
+                st.guidance = "";
+                st.approvedVersion = -1;
+            } else if (st.phase == Phase.ADJUST) {
+                st.phase = Phase.WAITING;
+                st.guidance = "";
+            }
+            // APPROVED / DELEGATED 且当前计划版本已批准：保留批准继续执行。
             return;
         }
         st.guidance = "";
-        if (isDelegatedPrompt(t)) {
-            st.phase = Phase.DELEGATED;
-            return;
-        }
         st.phase = Phase.WAITING;
+        st.approvedVersion = -1;
+        st.planVersion++;
+        st.consecutiveFailures = 0;
     }
 
     /**
-     * 问答回传成功后更新。必须匹配当前任务代记录过的 AskUserQuestion 调用编号：
-     *  - params.toolCallId 非空时，必须仍在待回答集合中；
-     *  - 为空时（直接 question 通道）仅当集合恰有 1 个待回答编号才消费它；
-     *  - 匹配成功后立即消费该编号并清空同一任务的旧提问，重复/回放不再生效。
-     * 只有待确认/调整阶段接受回答；旧任务或过期编号直接忽略。
+     * 问答回传成功后更新。必须匹配当前任务代记录过的计划提问调用编号并一次性消费。
+     * 没有 toolCallId、不匹配、重复、过期或旧任务代的回答都直接忽略。
      */
     static synchronized void onQuestionResolved(String sessionId, JSONObject params) {
         if (params == null) return;
         String sid = clean(sessionId);
-        if (sid.isEmpty()) sid = clean(params.optString("sessionId", ""));
-        if (sid.isEmpty()) sid = lastSession;
         if (sid.isEmpty()) return;
         State st = STATES.get(sid);
         if (st == null) return;
         if (st.phase != Phase.WAITING && st.phase != Phase.ADJUST) return;
 
+        if (!sid.equals(clean(params.optString("sessionId", sid)))) return;
         String callId = clean(params.optString("toolCallId", ""));
-        boolean matched;
-        if (!callId.isEmpty()) {
-            matched = st.pendingQuestions.remove(callId);
-        } else if (st.pendingQuestions.size() == 1) {
-            Iterator<String> it = st.pendingQuestions.iterator();
-            it.next();
-            it.remove();
-            matched = true;
-        } else {
-            matched = false;
-        }
-        if (!matched) return; // 旧任务、旧计划或回放的回答，不批准当前任务
-        st.pendingQuestions.clear(); // 本次计划提问已结算，其余并发/旧提问一律作废
+        if (callId.isEmpty()) return; // 无编号的旧回答/直接通道不允许批准计划
+        Integer ver = st.pendingPlans.remove(callId);
+        if (ver == null) return; // 旧任务/旧计划/回放/重复
+        st.pendingPlans.clear(); // 本次计划提问已结算，其余旧提问一律作废
+        if (ver != st.planVersion) return; // 过期计划版本
 
-        String answer = answersText(params.opt("answers"));
-        if (answer.isEmpty()) {
-            // 用户取消/关闭提问：该次调用已结束，保持原状态等待新计划或新指示。
+        if (params.has("decision") && !"allow".equals(params.optString("decision"))) {
+            pause(sid);
             return;
         }
-        String lower = answer.toLowerCase(Locale.ROOT);
+        Object answers = params.opt("answers");
+        String token = decisionToken(answers);
+        String raw = answersText(answers);
         st.updatedAt = System.currentTimeMillis();
-        if (hasCue(answer, lower, DELEGATE_CUES)) {
-            st.phase = Phase.DELEGATED;
-            st.guidance = "";
-        } else if (hasCue(answer, lower, STOP_CUES)) {
-            st.phase = Phase.PAUSED;
-            st.guidance = "";
-        } else if (hasCue(answer, lower, APPROVE_CUES)) {
+        if (token == null) {
+            if (raw.isEmpty()) {
+                // 取消/关闭：不算决定，保持等待新的计划或指示。
+                return;
+            }
+            // 自由输入永远不能批准或委托；停止优先，其余一律按调整/解释处理。
+            if (hasStopIntent(raw)) {
+                st.phase = Phase.PAUSED;
+                st.approvedVersion = -1;
+                st.guidance = "";
+            } else {
+                st.phase = Phase.ADJUST;
+                st.approvedVersion = -1;
+                st.guidance = raw.length() > 400 ? raw.substring(0, 400) : raw;
+            }
+            return;
+        }
+        if (TOKEN_APPROVE.equals(token)) {
             st.phase = Phase.APPROVED;
+            st.approvedVersion = ver;
             st.guidance = "";
-        } else {
-            // 用户输入了调整意见或其它答复：不视为同意，要求重新确认计划。
+        } else if (TOKEN_DELEGATE.equals(token)) {
+            st.phase = Phase.DELEGATED;
+            st.approvedVersion = ver;
+            st.guidance = "";
+        } else if (TOKEN_PAUSE.equals(token)) {
+            st.phase = Phase.PAUSED;
+            st.approvedVersion = -1;
+            st.guidance = "";
+        } else if (TOKEN_ADJUST.equals(token)) {
             st.phase = Phase.ADJUST;
-            st.guidance = answer.length() > 400 ? answer.substring(0, 400) : answer;
+            st.approvedVersion = -1;
+            String text = adjustText(answers);
+            st.guidance = text.length() > 400 ? text.substring(0, 400) : text;
         }
     }
 
     static synchronized String denyReason(String sessionId, String toolName) {
-        return denyReason(sessionId, toolName, "");
+        return denyReason(sessionId, toolName, "", false);
+    }
+
+    /**
+     * 兼容旧调用：AskUserQuestion 默认按普通提问处理（不记录计划提问）。
+     * 钩子网关应使用四参数重载并传入 plan=true（来自 header=WB_PLAN 的识别结果）。
+     */
+    static synchronized String denyReason(String sessionId, String toolName, String callId) {
+        return denyReason(sessionId, toolName, callId, false);
     }
 
     /**
      * 钩子询问某个工具能否执行。
      *
-     * @param callId 钩子传入的工具调用编号（仅 AskUserQuestion 用于绑定本次计划提问）。
+     * @param planFlag 是否由钩子识别为 WB_PLAN 计划卡提问（仅 AskUserQuestion 有效）
      * @return null 表示放行；否则为拒绝原因（会作为工具结果返回给模型）。
      */
-    static synchronized String denyReason(String sessionId, String toolName, String callId) {
+    static synchronized String denyReason(String sessionId, String toolName, String callId, boolean planFlag) {
         String sid = clean(sessionId);
         String tool = clean(toolName);
         State st = sid.isEmpty() ? null : STATES.get(sid);
-        if (st == null) return null; // 非 App 主会话（如 /v1）不拦截
+        if (EXTERNAL_SESSIONS.contains(sid)) return null;
+        if (st == null) return "计划保护状态丢失，已暂停工具调用。请重新发送当前任务或点击重试。";
+
+        if (st.phase == Phase.PAUSED && "AskUserQuestion".equals(tool))
+            return "用户已暂停，停止派发工具和重复询问。请如实说明已完成的部分并等待新消息。";
         if ("AskUserQuestion".equals(tool)) {
-            // 征求意见的交互始终允许；待确认阶段记录本次调用编号作为计划版本凭据。
-            String cid = clean(callId);
-            if (!cid.isEmpty() && (st.phase == Phase.WAITING || st.phase == Phase.ADJUST)) {
-                st.pendingQuestions.add(cid);
-                while (st.pendingQuestions.size() > MAX_PENDING_CALLS) {
-                    Iterator<String> it = st.pendingQuestions.iterator();
-                    it.next();
-                    it.remove();
+            if (planFlag) {
+                if (!protectionReady) return "计划保护未就绪，已暂停工具调用。请点击重试后再继续。";
+                String cid = clean(callId);
+                if (cid.isEmpty()) {
+                    return "计划卡缺少工具调用编号，无法绑定本次决定；请重新提交 header=WB_PLAN 的计划卡。";
                 }
+                // 新计划卡：推进版本并冻结旧批准，防止旧确认批准新范围。
+                st.planVersion++;
+                st.approvedVersion = -1;
+                st.pendingPlans.clear();
+                st.activeCalls.clear();
+                st.consecutiveFailures = 0;
+                st.pendingPlans.put(cid, st.planVersion);
+                st.phase = Phase.WAITING;
+                st.guidance = "";
+                st.updatedAt = System.currentTimeMillis();
             }
             return null;
+        }
+
+        if (!protectionReady) {
+            return "计划保护未就绪，已暂停工具调用。请点击重试后再继续。";
+        }
+        if (!st.pendingPlans.isEmpty()) {
+            return "计划卡已显示，用户尚未做出决定。不要调用任何工具或换个工具重试；请等待用户在计划卡上选择。"
+                    + "如果计划卡未显示，请用 header=WB_PLAN 的 AskUserQuestion 重新提交简短计划。";
         }
         switch (st.phase) {
             case APPROVED:
             case DELEGATED:
-                return null;
+                if (st.approvedVersion == st.planVersion && st.planVersion > 0) {
+                    if (!clean(callId).isEmpty()) {
+                        st.activeCalls.add(clean(callId));
+                        if (st.activeCalls.size() > 128) st.activeCalls.remove(st.activeCalls.iterator().next());
+                    }
+                    return null;
+                }
+                return "之前的计划批准已失效（计划或范围已变化）。请重新提交 header=WB_PLAN 的简短计划并等待用户在计划卡上决定。";
             case PAUSED:
                 return "用户已选择「先不做/暂停」。不要调用任何工具，也不要换个工具重试；"
-                        + "请简要说明未执行任何操作，并等待用户新的指示。";
+                        + "请如实说明已经发生和尚未执行的操作，并等待用户新的指示。";
             case ADJUST:
                 if (isAdjustOnly(st.guidance)) {
                     return "用户选择了「我来调整」，但还没有说明具体要改什么。"
                             + "请用 AskUserQuestion 询问用户要调整哪一步/哪一部分（或给出具体可选调整项让用户选择），"
-                            + "按用户回答更新简短计划并再次确认；确认前不要调用其它工具。";
+                            + "按用户回答更新简短计划并重新提交 header=WB_PLAN 的计划卡；确认前不要调用其它工具。";
                 }
                 return "用户尚未确认计划，并给出了调整/答复：「" + st.guidance + "」。"
                         + "请按用户要求先给出更新后的简短计划（目标、步骤、影响范围、验收），"
-                        + "再调用 AskUserQuestion 让用户选择「按计划执行 / 我来调整 / 你来决定 / 先不做」；"
-                        + "确认前不要调用其它工具。";
+                        + "再调用 header=WB_PLAN 的 AskUserQuestion 提交计划卡；确认前不要调用其它工具。";
             default:
                 return "任务尚未经过用户确认计划：任何实际工具调用（包括只读查看、脚本、文件操作）"
-                        + "都要先展示简短计划并由用户决定。请现在在回复中写出简短计划（目标、计划步骤、"
-                        + "建议与影响范围；信息不足时把只读调查列为首个阶段），然后立即调用 AskUserQuestion 工具，"
-                        + "问题中写明该计划，提供四个选项：「按计划执行」「我来调整」「你来决定」「先不做」。"
-                        + "在收到用户选择前不要调用其它工具。";
+                        + "都要先展示简短计划并由用户在应用计划卡上决定。请现在在回复中写出简短计划"
+                        + "（目标、计划步骤、建议与影响范围；信息不足时把只读调查列为首个阶段），"
+                        + "然后立即调用 AskUserQuestion（header 固定写 WB_PLAN）提交计划卡。"
+                        + "在收到用户的计划卡决定前不要调用其它工具。";
         }
+    }
+
+    /**
+     * PostToolUse 钩子上报工具结果：只有已批准/委托的任务计数。
+     * 连续两次失败且期间没有成功结果时自动暂停工具，并提示模型报告卡点与建议。
+     *
+     * @return 非空时为要注入给模型的说明（additionalContext）。
+     */
+    static synchronized void pause(String sessionId) {
+        State st = STATES.get(clean(sessionId));
+        if (st == null) return;
+        st.phase = Phase.PAUSED;
+        st.approvedVersion = -1;
+        st.pendingPlans.clear();
+        st.activeCalls.clear();
+    }
+
+    static synchronized String onToolResult(String sessionId, String toolName, String callId, boolean failed) {
+        State st = STATES.get(clean(sessionId));
+        if (st == null || !st.activeCalls.remove(clean(callId))) return "";
+        return onToolResult(sessionId, toolName, failed);
+    }
+
+    static synchronized String onToolResult(String sessionId, String toolName, boolean failed) {
+        String sid = clean(sessionId);
+        if (sid.isEmpty()) return "";
+        State st = STATES.get(sid);
+        if (st == null) return "";
+        if (st.phase != Phase.APPROVED && st.phase != Phase.DELEGATED) return "";
+        if (st.pendingPlans.size() > 0) return "";
+        if (!failed) {
+            st.consecutiveFailures = 0;
+            return "";
+        }
+        st.consecutiveFailures++;
+        st.updatedAt = System.currentTimeMillis();
+        if (st.consecutiveFailures < 2) return "";
+        st.phase = Phase.ADJUST;
+        st.approvedVersion = -1;
+        st.guidance = "连续两次同类工具失败且没有新进展，已自动暂停后续工具";
+        return "已连续两次工具调用失败且没有新的有效结果，应用已暂停后续工具调用。"
+                + "请先停下来向用户报告：卡在哪里、已尝试哪些方法、失败证据、下一步建议"
+                + "（修改范围 / 换方法 / 停止），等待用户新的指示；不要换个命令继续重试。";
     }
 
     static synchronized State stateFor(String sessionId) {
@@ -214,41 +391,36 @@ final class PlanGate {
         copy.lastPrompt = st.lastPrompt;
         copy.updatedAt = st.updatedAt;
         copy.generation = st.generation;
-        copy.pendingQuestions.addAll(st.pendingQuestions);
+        copy.planVersion = st.planVersion;
+        copy.approvedVersion = st.approvedVersion;
+        copy.pendingPlans.putAll(st.pendingPlans);
         return copy;
     }
 
     static synchronized void forget(String sessionId) {
-        STATES.remove(clean(sessionId));
-        if (clean(sessionId).equals(lastSession)) lastSession = "";
+        String sid = clean(sessionId);
+        STATES.remove(sid);
+        if (sid.equals(lastSession)) lastSession = "";
     }
 
     static synchronized void resetAll() {
         STATES.clear();
+        MAIN_SESSIONS.clear();
         lastSession = "";
     }
 
     // ---------------------------------------------------------------- 文本判定
 
-    private static final String[] APPROVE_CUES = {
-            "按计划执行", "按计划进行", "同意计划", "批准计划", "开始执行", "可以执行",
-            "proceed with the plan", "approve the plan", "approve", "go ahead", "execute the plan", "start executing"
-    };
-    private static final String[] DELEGATE_CUES = {
-            "你来决定", "交给你决定", "交给你判断", "交给你", "你看着办", "你自己决定", "自行决定",
-            "你决定", "由你决定", "你判断", "你来做主", "不用问我", "不必问我", "无需确认",
-            "you decide", "your call", "you choose", "delegate"
-    };
     private static final String[] STOP_CUES = {
             "先不做", "先别做", "先停", "暂不执行", "暂不开始", "暂缓执行", "取消计划", "停止执行",
             "停止", "取消", "不要执行", "别执行", "不做这个", "不做了",
             "not now", "don't do", "do not do", "cancel", "stop"
     };
-    private static final String[] CONTINUE_CUES = {
-            "继续", "接着", "接着做", "继续做", "继续吧", "往下", "继续执行", "continue", "resume", "go on"
-    };
 
-    /** 前导否定词（长的在前，避免子串误判）。 */
+    private static final Set<String> CONTINUE_EXACT = new HashSet<>(Arrays.asList(
+            "继续", "接着", "接着做", "继续做", "继续吧", "继续执行", "往下",
+            "continue", "resume", "go on"));
+
     private static final String[] NEGATIONS = {
             "不要", "不用", "不想", "不希望", "不能", "不可", "不得", "不必", "无需", "拒绝",
             "并非", "不是", "没有", "暂不", "先不", "别", "不", "勿", "非", "未", "没"
@@ -261,11 +433,6 @@ final class PlanGate {
             "not", "no", "don't", "dont", "never", "without", "refuse", "won't", "cant", "cannot", "can't"
     };
 
-    /**
-     * 匹配某类关键词，忽略被否定的出现。
-     * 例："不要按计划执行，只解释" 中的“按计划执行”前有“不要”，不算批准；
-     *     "不要停止，按计划执行" 中的“停止”前有“不要”，但“按计划执行”有效。
-     */
     private static boolean hasCue(String raw, String lower, String[] cues) {
         for (String cue : cues) {
             String c = cue.toLowerCase(Locale.ROOT);
@@ -287,6 +454,12 @@ final class PlanGate {
             }
         }
         return false;
+    }
+
+    private static boolean hasStopIntent(String raw) {
+        String t = clean(raw);
+        if (t.isEmpty()) return false;
+        return hasCue(t, t.toLowerCase(Locale.ROOT), STOP_CUES);
     }
 
     private static boolean asciiCue(String cue) {
@@ -313,7 +486,6 @@ final class PlanGate {
         }
         String prefix = lower.substring(start, cueIndex).trim();
         if (prefix.isEmpty()) return false;
-        // 英文：看前面最多 4 个单词是否含否定（don't / not / never 等）
         String[] words = prefix.split("[^a-z']+");
         int checked = 0;
         for (int i = words.length - 1; i >= 0 && checked < 4; i--) {
@@ -324,13 +496,11 @@ final class PlanGate {
                 if (w.equals(neg)) return true;
             }
         }
-        // 中文：去掉空白后看分句内否定词的位置
         String compact = prefix.replaceAll("\\s+", "");
         if (compact.endsWith("不得不") || compact.endsWith("不能不")) return false;
         for (String neg : NEGATIONS) {
             if (compact.endsWith(neg)) return true;
         }
-        // 否定词出现在同一分句靠前位置（如“我不同意按计划执行”）
         for (String neg : NEGATIONS_INLINE) {
             int at = compact.lastIndexOf(neg);
             if (at >= 0 && at + neg.length() >= compact.length() - 3) return true;
@@ -340,39 +510,71 @@ final class PlanGate {
 
     private static boolean isAdjustOnly(String g) {
         String s = clean(g).toLowerCase(Locale.ROOT).replaceAll("[\\s，。,.!！?？~～…、]+", "");
-        return s.equals("我来调整") || s.equals("调整") || s.equals("调整计划") || s.equals("修改")
+        return s.isEmpty() || s.equals("我来调整") || s.equals("调整") || s.equals("调整计划") || s.equals("修改")
                 || s.equals("我要调整") || s.equals("我来改") || s.equals("adjust") || s.equals("change")
                 || s.equals("adjust the plan") || s.equals("modify");
     }
 
-    private static boolean isContinuation(String t) {
+    private static boolean isContinuationExact(String t) {
         if (t.isEmpty()) return false;
-        String lower = t.toLowerCase(Locale.ROOT);
-        String s = t.replaceAll("[\\s，。,.!！?？~～…、]+", "").toLowerCase(Locale.ROOT);
-        if (s.isEmpty()) return false;
-        for (String c : CONTINUE_CUES) {
-            String cs = c.toLowerCase(Locale.ROOT);
-            if (s.equals(cs)) {
-                int idx = lower.indexOf(cs);
-                if (idx < 0 || !isNegated(lower, idx)) return true;
-            }
-            if (s.contains(cs) && s.length() <= 12) {
-                int idx = lower.indexOf(cs);
-                if (idx >= 0 && !isNegated(lower, idx)) return true;
+        String s = t.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
+        while (s.endsWith("。") || s.endsWith(".") || s.endsWith("！") || s.endsWith("!")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        return CONTINUE_EXACT.contains(s);
+    }
+
+    /**
+     * 从答案中只识别 App 计划卡按钮写入的固定值。
+     * 返回 null 时（普通标签、用户自由输入、空串）调用方不得据此批准或委托。
+     */
+    private static String decisionToken(Object answers) {
+        java.util.List<String> vals = new java.util.ArrayList<>();
+        collectStrings(answers, vals, 0);
+        if (vals.size() != 1) return null;
+        for (String v : vals) {
+            String s = v.trim();
+            if (s.equals(TOKEN_APPROVE)) return TOKEN_APPROVE;
+            if (s.equals(TOKEN_DELEGATE)) return TOKEN_DELEGATE;
+            if (s.equals(TOKEN_PAUSE)) return TOKEN_PAUSE;
+            if (s.equals(TOKEN_ADJUST) || s.startsWith(TOKEN_ADJUST + "\n") || s.startsWith(TOKEN_ADJUST + " ")) {
+                return TOKEN_ADJUST;
             }
         }
-        return false;
+        return null;
     }
 
-    /** 用户最初请求里已经明确委托（如“你看着办，直接做”“全权交给你”）；否定句不算。 */
-    static boolean isDelegatedPrompt(String text) {
-        String t = clean(text);
-        if (t.isEmpty()) return false;
-        String lower = t.toLowerCase(Locale.ROOT);
-        return hasCue(t, lower, DELEGATE_CUES);
+    private static String adjustText(Object answers) {
+        java.util.List<String> vals = new java.util.ArrayList<>();
+        collectStrings(answers, vals, 0);
+        for (String v : vals) {
+            String s = v.trim();
+            if (s.startsWith(TOKEN_ADJUST)) {
+                String rest = s.substring(TOKEN_ADJUST.length()).trim();
+                return rest;
+            }
+        }
+        return "";
     }
 
-    /** 把任意结构的答案（字符串 / 数组 / 对象）摊平成可读文本。 */
+    private static void collectStrings(Object v, java.util.List<String> out, int depth) {
+        if (v == null || depth > 4) return;
+        if (v instanceof JSONObject) {
+            JSONObject o = (JSONObject) v;
+            Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                Object x = o.opt(it.next());
+                if (x != null && x != JSONObject.NULL) collectStrings(x, out, depth + 1);
+            }
+        } else if (v instanceof JSONArray) {
+            JSONArray a = (JSONArray) v;
+            for (int i = 0; i < a.length(); i++) collectStrings(a.opt(i), out, depth + 1);
+        } else if (v instanceof String) {
+            String s = ((String) v).trim();
+            if (!s.isEmpty()) out.add(s);
+        }
+    }
+
     private static String answersText(Object answers) {
         StringBuilder b = new StringBuilder();
         collect(answers, b, 0);

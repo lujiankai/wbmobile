@@ -112,7 +112,23 @@ final class OpenAiHandler {
         // 它自己从文本里解析 <function_calls>。
         boolean nativeMode = tools != null && tools.length() > 0;
 
-        WbAcpClient acp = WbAcpClient.get();
+        // /v1 外部接口走独立中性引擎（端口 8892、独立中性提示词文件），
+        // 不读取本机账号预设、记忆或手机端计划卡，也不与主会话互相改写提示词。
+        if (!Engine.ensureExternal(this.app)) {
+            writeAll(outputStream, 503, "application/json; charset=utf-8",
+                    ("{\"error\":{\"message\":\"external engine unavailable\",\"type\":\"server_error\"}}")
+                            .getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        WbAcpClient acp = WbAcpClient.external();
+        try {
+            acp.ensureExternalConnection("http://127.0.0.1:" + LocalServer.currentPort());
+        } catch (Throwable th) {
+            writeAll(outputStream, 503, "application/json; charset=utf-8",
+                    ("{\"error\":{\"message\":\"external engine connect failed\",\"type\":\"server_error\"}}")
+                            .getBytes(StandardCharsets.UTF_8));
+            return;
+        }
         String cwd = Engine.homeDir(this.app, Priv.levelNoProbe(this.app)).getAbsolutePath();
 
         // ★ 多策略重试：单个提示策略的成功率约 75%~100%（实测），

@@ -207,4 +207,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(tr.promptModeDefault), findsOneWidget);
   });
+
+  testWidgets('native ok=false keeps the draft available for retry', (tester) async {
+    languages.apply('zh', const []);
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'promptState') return jsonEncode(_state());
+      if (call.method == 'promptSave') return jsonEncode({'ok': false, 'error': 'disk full'});
+      return null;
+    });
+    await tester.pumpWidget(MaterialApp(home: Scaffold(
+      body: SingleChildScrollView(child: PromptPanel()),
+    )));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text(tr.promptNewPreset));
+    await tester.tap(find.text(tr.promptNewPreset));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'preset');
+    await tester.enterText(find.byType(TextField).last, 'my draft');
+    await tester.tap(find.text(tr.save));
+    await tester.pumpAndSettle();
+    expect(find.text('my draft'), findsOneWidget);
+    expect(find.text(tr.promptSaved), findsNothing);
+    expect(find.textContaining('disk full'), findsWidgets);
+  });
+
 }

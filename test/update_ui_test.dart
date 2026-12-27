@@ -158,4 +158,27 @@ void main() {
     expect(find.textContaining('第 1 条更新内容'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('park update while busy, then present once when idle', (tester) async {
+    languages.apply('zh', const []);
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'checkUpdate') return jsonEncode(info());
+      return null;
+    });
+    await tester.pumpWidget(host());
+    final page = tester.element(find.text('check'));
+    await checkAndPromptUpdate(page, idle: () => false);
+    await tester.pumpAndSettle();
+    expect(hasPendingUpdate, isTrue);
+    expect(find.text(tr.updateNow), findsNothing);
+    final shown = maybeShowPendingUpdate(page);
+    await tester.pumpAndSettle();
+    expect(hasPendingUpdate, isFalse);
+    await tester.tap(find.text(tr.updateLater));
+    await tester.pumpAndSettle();
+    await shown;
+    await maybeShowPendingUpdate(page);
+    expect(find.text(tr.updateNow), findsNothing);
+  });
+
 }

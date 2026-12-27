@@ -2011,32 +2011,71 @@
   "promptActive": "Active",
   "promptDelete": "Delete preset",
   "promptDeleteConfirm": "Delete preset “{p1}”?",
-  "@promptDeleteConfirm": {"placeholders": {"p1": {"type": "String"}}},
-  "promptSaved": "Saved; applies to the next model request",
+  "@promptDeleteConfirm": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "promptSaved": "Preset saved and prompt file updated",
   "promptSaveFailed": "Save failed: {p1}",
-  "@promptSaveFailed": {"placeholders": {"p1": {"type": "String"}}},
+  "@promptSaveFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
   "promptPreview": "View effective prompt",
   "promptPreviewTitle": "Currently effective prompt",
   "promptCopy": "Copy",
   "promptCopied": "Copied",
   "promptTokens": "~{p1} tokens ({p2} chars)",
-  "@promptTokens": {"placeholders": {"p1": {"type": "String"}, "p2": {"type": "String"}}},
+  "@promptTokens": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
   "promptLayerCore": "Core",
   "promptLayerTools": "Tools",
   "promptLayerEnv": "Environment",
   "promptLayerMemory": "Memory",
   "promptLayerBehavior": "Behavior",
   "promptPrivilege": "Channel: {p1}",
-  "@promptPrivilege": {"placeholders": {"p1": {"type": "String"}}},
+  "@promptPrivilege": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
   "promptMemoryOn": "memory rules included",
   "promptMemoryOff": "memory off",
   "promptRestoreDefault": "Restore default",
   "promptRestoreConfirm": "Restore default mode? Your presets are kept but not used.",
   "promptRestored": "Restored to default",
   "promptEnvUpdated": "Environment refreshed: {p1}",
-  "@promptEnvUpdated": {"placeholders": {"p1": {"type": "String"}}},
+  "@promptEnvUpdated": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
   "promptLoadFailed": "Failed to load prompt: {p1}",
-  "@promptLoadFailed": {"placeholders": {"p1": {"type": "String"}}},
+  "@promptLoadFailed": {
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
   "promptRetry": "Retry",
   "promptNameRequired": "Enter a preset name",
   "promptContentRequired": "Enter prompt content",
@@ -2045,13 +2084,40 @@
   "promptPresetLimit": "Preset limit reached",
   "promptCopyDefault": "Copy default & edit",
   "promptDefaultCopyName": "Default behavior copy",
-  "promptScopeNote": "Applies app-wide: all main chats and /v1-compatible sessions share this prompt and presets; it cannot be isolated per account or per session. Tool permissions are still enforced by the app; editing the prompt grants no new access.",
+  "promptScopeNote": "Presets are stored separately per WorkBuddy account; /v1-compatible requests use a separate engine and neutral prompt that never read personal presets or memory. Main chats use the current account's presets and live environment. Tool permissions are still enforced by the app; editing the prompt grants no new access.",
   "updateTitle": "New version {versionName} is available",
-  "@updateTitle": {"placeholders": {"versionName": {"type": "String"}}},
+  "@updateTitle": {
+    "placeholders": {
+      "versionName": {
+        "type": "String"
+      }
+    }
+  },
   "updateNotes": "What's new",
   "updateNoNotes": "No release notes provided.",
   "updateHint": "This opens your browser to download the APK. Install it over the current version when the download finishes.",
   "updateNow": "Update now",
   "updateSkip": "Skip this version",
-  "updateLater": "Later"
+  "updateLater": "Later",
+  "planProgress": "View approved plan and recent tools",
+  "planSendFailed": "Could not send your decision. Try again.",
+  "planCardTitle": "Confirm plan",
+  "planApprove": "Proceed with plan",
+  "planAdjust": "Adjust plan",
+  "planDelegate": "You decide",
+  "planPause": "Don't start",
+  "planAdjustHint": "Describe which step, scope or approach to change",
+  "planSubmitAdjust": "Send adjustment",
+  "planNote": "Only the buttons on this card count as your decision; free text is treated only as an adjustment or explanation.",
+  "promptPreviewOutdated": "The preview shows an older prompt file on disk that does not match the saved configuration.",
+  "promptPreviewMissing": "No prompt file exists on disk yet, so the preview is empty.",
+  "promptAccountScoped": "Presets are stored separately per WorkBuddy account; /v1-compatible requests use a separate neutral prompt and never read personal presets or memory.",
+  "promptGlobalNote": "App-level runtime instructions and the tool protocol are still managed centrally; editing presets grants no new permissions.",
+  "updateOpenFailed": "Could not open the download link",
+  "updateRetry": "Retry",
+  "updateCopyLink": "Copy link",
+  "updateCopied": "Link copied",
+  "updateReleasePage": "Open release page",
+  "planNotReady": "Plan protection is not ready; tool calls are paused.",
+  "planRetry": "Retry"
 }

@@ -4,7 +4,7 @@
 
 **Give your AI assistant a task on the phone itself.** Sign in with WorkBuddy to organize files, run commands and control Android apps with your permission. The agent runs on your phone, with no paired computer or separate API key required.
 
-**[Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha84/wb-2.0.0-alpha84-arm64.apk)** · Android 8.0+ · arm64-v8a · [Quick start](#quick-start)
+**[Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk)** · Android 8.0+ · arm64-v8a · [Quick start](#quick-start)
 
 > Try asking “List this week’s PDFs in my Downloads folder by date. Flag groups with similar filenames. Show me the list before moving anything.”
 
@@ -317,6 +317,17 @@ Open **☰ → Engine → Runtime** to check the active access method, engine st
 ---
 
 ## Release history
+
+**2.0.0-alpha85** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha85)
+
+### alpha85 · Plan approval and tool progress
+
+Install over alpha84 without uninstalling.
+
+- Use the plan card to approve, adjust, delegate or pause a task. Asking about a button or quoting its label cannot approve a plan.
+- Expand the activity bar to see the approved plan and the last three tool calls. Two consecutive reported failures pause further calls.
+- Presets are stored per account. A failed save keeps your draft. Existing presets move to the first account recognized after the upgrade. The /v1 interface starts a separate engine on demand with a neutral prompt and may use more memory.
+- Fixed confirmation for messages starting with file paths, incorrect blocking of large inputs, and update dialogs covering pending decisions.
 
 **2.0.0-alpha84** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha84/wb-2.0.0-alpha84-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha84)
 

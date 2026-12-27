@@ -867,7 +867,7 @@
   "promptActive": "当前使用",
   "promptDelete": "删除预设",
   "promptDeleteConfirm": "删除预设「{p1}」？",
-  "promptSaved": "已保存，下一次模型请求生效",
+  "promptSaved": "预设已保存，提示词文件已更新",
   "promptSaveFailed": "保存失败：{p1}",
   "promptPreview": "查看当前生效提示词",
   "promptPreviewTitle": "当前实际生效提示词",
@@ -895,13 +895,40 @@
   "promptPresetLimit": "预设数量已达上限",
   "promptCopyDefault": "复制默认内容后编辑",
   "promptDefaultCopyName": "默认行为副本",
-  "promptScopeNote": "本机全局生效：同一引擎的所有主会话以及 /v1 兼容接口会话共用此提示词与预设，无法按账号或单会话隔离。工具权限仍由应用强制执行，修改提示词不会获得新权限。",
+  "promptScopeNote": "预设按当前 WorkBuddy 账号隔离保存；/v1 兼容接口使用独立引擎与中性提示词，不读取本机预设或记忆。主会话使用当前账号的预设与实时环境；工具权限仍由应用强制执行，修改提示词不会获得新权限。",
   "updateTitle": "发现新版本 {versionName}",
-  "@updateTitle": {"placeholders": {"versionName": {"type": "String"}}},
+  "@updateTitle": {
+    "placeholders": {
+      "versionName": {
+        "type": "String"
+      }
+    }
+  },
   "updateNotes": "更新内容",
   "updateNoNotes": "暂无更新说明。",
   "updateHint": "将打开浏览器下载 APK，下载完成后手动安装覆盖旧版本。",
   "updateNow": "立即更新",
   "updateSkip": "跳过这个版本",
-  "updateLater": "稍后"
+  "updateLater": "稍后",
+  "planProgress": "查看已确认的计划与最近工具",
+  "planSendFailed": "决定未送达，请重试",
+  "planCardTitle": "确认计划",
+  "planApprove": "按计划执行",
+  "planAdjust": "我来调整",
+  "planDelegate": "你来决定",
+  "planPause": "先不做",
+  "planAdjustHint": "说明要调整哪一步、范围或做法",
+  "planSubmitAdjust": "提交调整",
+  "planNote": "只有本卡按钮算你的决定；自由输入只作为调整或解释，不会批准执行。",
+  "promptPreviewOutdated": "当前预览来自磁盘上的旧提示词文件，与已保存配置不一致。",
+  "promptPreviewMissing": "磁盘上还没有提示词文件，当前预览为空。",
+  "promptAccountScoped": "预设按当前 WorkBuddy 账号隔离存储；/v1 兼容接口使用独立的中性提示词，不读取本机预设或记忆。",
+  "promptGlobalNote": "本机全局运行提示词与工具协议仍由 App 统一管理，修改预设不会获得新权限。",
+  "updateOpenFailed": "无法打开下载链接",
+  "updateRetry": "重试",
+  "updateCopyLink": "复制链接",
+  "updateCopied": "已复制链接",
+  "updateReleasePage": "打开发布页",
+  "planNotReady": "计划保护未就绪，工具调用已暂停。",
+  "planRetry": "重试"
 }

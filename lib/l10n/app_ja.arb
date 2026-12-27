@@ -867,7 +867,7 @@
   "promptActive": "使用中",
   "promptDelete": "プリセットを削除",
   "promptDeleteConfirm": "プリセット「{p1}」を削除しますか？",
-  "promptSaved": "保存しました。次のモデルリクエストから反映されます",
+  "promptSaved": "プリセットを保存し、プロンプトファイルを更新しました",
   "promptSaveFailed": "保存に失敗：{p1}",
   "promptPreview": "現在有効なプロンプトを表示",
   "promptPreviewTitle": "現在実際に有効なプロンプト",
@@ -895,13 +895,40 @@
   "promptPresetLimit": "プリセット数の上限に達しました",
   "promptCopyDefault": "デフォルトをコピーして編集",
   "promptDefaultCopyName": "デフォルト動作のコピー",
-  "promptScopeNote": "端末全体に適用：同じエンジンの全メインセッションと /v1 互換セッションがこのプロンプトとプリセットを共有します（アカウント別・セッション別の分離はできません）。ツール権限はアプリが強制し、プロンプト変更で権限は増えません。",
+  "promptScopeNote": "プリセットは WorkBuddy アカウントごとに分けて保存されます。/v1 互換リクエストは独立したエンジンと中性プロンプトを使い、端末のプリセットやメモリを読み込みません。メインチャットは現在のアカウントのプリセットとリアルタイム環境を使用します。権限はアプリが強制し、プロンプトを変更しても権限は増えません。",
   "updateTitle": "新しいバージョン {versionName} があります",
-  "@updateTitle": {"placeholders": {"versionName": {"type": "String"}}},
+  "@updateTitle": {
+    "placeholders": {
+      "versionName": {
+        "type": "String"
+      }
+    }
+  },
   "updateNotes": "更新内容",
   "updateNoNotes": "更新内容はありません。",
   "updateHint": "ブラウザで APK をダウンロードします。ダウンロード後に現在のバージョンへ上書きインストールしてください。",
   "updateNow": "今すぐ更新",
   "updateSkip": "このバージョンをスキップ",
-  "updateLater": "あとで"
+  "updateLater": "あとで",
+  "planProgress": "承認済みの計画と最近のツールを表示",
+  "planSendFailed": "回答を送信できませんでした。もう一度お試しください。",
+  "planCardTitle": "計画の確認",
+  "planApprove": "計画どおり実行",
+  "planAdjust": "修正する",
+  "planDelegate": "任せる",
+  "planPause": "今はしない",
+  "planAdjustHint": "変更したい手順・範囲・方法を入力",
+  "planSubmitAdjust": "修正を送信",
+  "planNote": "このカードのボタンだけが決定として扱われます。自由入力は修正または説明としてのみ扱われ、実行は承認されません。",
+  "promptPreviewOutdated": "プレビューはディスク上の古いプロンプトファイルを表示しており、保存済み設定と一致しません。",
+  "promptPreviewMissing": "ディスク上にプロンプトファイルがまだありません。プレビューは空です。",
+  "promptAccountScoped": "プリセットは WorkBuddy アカウントごとに分けて保存されます。/v1 互換リクエストは独立した中性プロンプトを使い、端末のプリセットやメモリを読み込みません。",
+  "promptGlobalNote": "端末共通の実行プロンプトとツールプロトコルはアプリが一括管理し、プリセットを変更しても権限は増えません。",
+  "updateOpenFailed": "ダウンロードリンクを開けませんでした",
+  "updateRetry": "再試行",
+  "updateCopyLink": "リンクをコピー",
+  "updateCopied": "リンクをコピーしました",
+  "updateReleasePage": "リリースページを開く",
+  "planNotReady": "計画保護が未準備のため、ツール呼び出しを一時停止しています。",
+  "planRetry": "再試行"
 }

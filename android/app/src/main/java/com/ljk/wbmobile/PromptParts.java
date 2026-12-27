@@ -17,13 +17,14 @@ final class PromptParts {
     private PromptParts() {
     }
 
+    /** 只有已注册且不执行工具的控制命令按斜杠命令原样发送；/sdcard/... 等路径按普通消息处理。 */
     static boolean isCommand(String text) {
-        return text != null && text.trim().startsWith("/");
+        return PlanGate.isControlCommand(text);
     }
 
     static String wrapUserQuery(String text) {
         String t = text == null ? "" : text.trim();
-        if (t.startsWith("/")) return t;
+        if (PlanGate.isControlCommand(t)) return t;
         return "<user_query>" + t + "</user_query>";
     }
 

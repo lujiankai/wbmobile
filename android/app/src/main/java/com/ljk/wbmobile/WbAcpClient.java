@@ -82,6 +82,7 @@ public final class WbAcpClient {
     // 以便 Flutter 在停止、重发后也能认出排队中的旧消息。
     static final class Turn {
         final String token, session;
+        final Map<String, String> questionCallIds = new java.util.HashMap<>();
         final int requestId;
         final TaskProgress progress = new TaskProgress();
         final java.util.concurrent.CompletableFuture<Void> cancellation = new java.util.concurrent.CompletableFuture<>();
@@ -147,12 +148,21 @@ public final class WbAcpClient {
     }
 
     private static WbAcpClient instance;
+    private static WbAcpClient externalInstance;
+    private final Object externalConnectLock = new Object();
 
     public static synchronized WbAcpClient get() {
-        if (instance == null) instance = new WbAcpClient();
+        if (instance == null) instance = new WbAcpClient(false);
         return instance;
     }
 
+    /** /v1 兼容接口专用客户端：经本机网关的 external 通道连到独立中性提示词引擎。 */
+    public static synchronized WbAcpClient external() {
+        if (externalInstance == null) externalInstance = new WbAcpClient(true);
+        return externalInstance;
+    }
+
+    private final boolean externalLane;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ReplayBuffer buffer = new ReplayBuffer();
     private final StoppedReplies stoppedReplies = new StoppedReplies();
@@ -206,7 +216,8 @@ public final class WbAcpClient {
     private volatile HttpURLConnection notifyConn;
     private Sink sink;
 
-    private WbAcpClient() {
+    private WbAcpClient(boolean externalLane) {
+        this.externalLane = externalLane;
     }
 
     public synchronized void setSink(Sink s) {
@@ -272,7 +283,25 @@ public final class WbAcpClient {
         main.post(() -> KeepAlive.onProgress(state));
     }
 
+    private void rememberQuestionCall(Turn turn, JSONObject message) {
+        if (message == null || !"_codebuddy.ai/question".equals(message.optString("method"))) return;
+        Object id = message.opt("id");
+        if (id == null || id == JSONObject.NULL) return;
+        JSONObject p = message.optJSONObject("params");
+        if (p == null) return;
+        String callId = p.optString("toolCallId", "");
+        if (callId.isEmpty()) {
+            JSONObject meta = p.optJSONObject("_meta");
+            if (meta != null) {
+                callId = meta.optString("toolCallId", "");
+                if (callId.isEmpty()) callId = meta.optString("codebuddy.ai/toolCallId", "");
+            }
+        }
+        if (!callId.isEmpty()) turn.questionCallIds.put(String.valueOf(id), callId);
+    }
+
     private void emitAccepted(Turn turn, JSONObject message, String raw) {
+        rememberQuestionCall(turn, message);
         if (turn.memoryTools != null && MemoryMcp.SYSTEM.equals(turn.memoryReminder)
                 && message.has("result") && message.isNull("error") && stopping != turn) {
             memoryAnnouncedGen = turn.memoryTools.gen;
@@ -322,7 +351,14 @@ public final class WbAcpClient {
         // ★ 引擎的主动推送（available_commands_update / config_option_update 等）
         //   只写给"订阅中的流"。prompt 的 POST 流只在发消息期间存在，
         //   空闲时推送无处可去 —— 所以必须另开一条常驻的 standalone SSE。
-        startNotifyStream();
+        if (!externalLane) startNotifyStream();
+    }
+
+    void ensureExternalConnection(String localBase) throws Exception {
+        if (!externalLane) throw new IllegalStateException("需要外部接口客户端");
+        synchronized (externalConnectLock) {
+            if (connectionId == null || !localBase.equals(baseUrl)) connect(localBase);
+        }
     }
 
     /**
@@ -466,6 +502,7 @@ public final class WbAcpClient {
         }
         sessionId = sid;
         ready = true;
+        PlanGate.registerMain(sid);
         JSONObject models = response.optJSONObject("models");
         if (models != null) {
             modelsJson = models.toString();
@@ -489,6 +526,7 @@ public final class WbAcpClient {
         JSONObject r = rpc("session/new", p);
         String sid = r.optString("sessionId", "");
         if (sid.isEmpty()) throw new IllegalStateException("无法创建会话");
+        if (externalLane) PlanGate.registerExternal(sid);
         return sid;
     }
 
@@ -628,7 +666,7 @@ public final class WbAcpClient {
      */
     private static String wrapUserQuery(String text) {
         String t = text == null ? "" : text.trim();
-        if (t.startsWith("/")) {
+        if (PlanGate.isControlCommand(t)) {
             return t;
         }
         return "<user_query>" + t + "</user_query>";
@@ -776,6 +814,7 @@ public final class WbAcpClient {
             if (turn == null || !turn.matchesStop(key, notification)) return;
             if (!alreadyStopping) {
                 if (turn.finished) return;
+                PlanGate.pause(turn.session);
                 stopping = turn;
                 turn.finished = true;
                 turn.progress.move(TaskProgress.Stage.STOPPING);
@@ -820,6 +859,7 @@ public final class WbAcpClient {
 
     private synchronized void abort() {
         if (active != null && !active.progress.stage().terminal()) main.post(() -> KeepAlive.onProgress(null));
+        if (active != null && !active.finished) PlanGate.pause(active.session);
         active = null;
         Thread r = reader;
         reader = null;
@@ -841,18 +881,19 @@ public final class WbAcpClient {
             turn = active;
         }
         reply(cid, id, result);
-        if (result != null && result.has("outcome")) {
-            // 直接 question 通道（_codebuddy.ai/question）没有 toolCallId：
-            // 交由 PlanGate 在当前任务代恰有一个待回答计划提问时消费并更新计划决定。
-            try {
-                PlanGate.onQuestionResolved(turn.session, new JSONObject()
-                        .put("sessionId", turn.session)
-                        .put("answers", result.opt("answers")));
-            } catch (Throwable ignored) {
-            }
-        }
         synchronized (this) {
-            if (active == turn && !turn.finished && turn.progress.resolved(id, null)) publish(turn);
+            if (active != turn || turn.finished || stopping == turn) return;
+            if (result != null && result.has("outcome")) {
+                String callId = turn.questionCallIds.remove(String.valueOf(id));
+                if (callId != null && !callId.isEmpty()) {
+                    PlanGate.onQuestionResolved(turn.session, new JSONObject()
+                            .put("sessionId", turn.session)
+                            .put("toolCallId", callId)
+                            .put("decision", "submitted".equals(result.optString("outcome")) ? "allow" : "deny")
+                            .put("answers", result.opt("answers")));
+                }
+            }
+            if (turn.progress.resolved(id, null)) publish(turn);
         }
     }
 
@@ -890,9 +931,10 @@ public final class WbAcpClient {
             }
             String resolvedSession = params.optString("sessionId", "");
             if (resolvedSession.isEmpty()) resolvedSession = turn.session;
-            PlanGate.onQuestionResolved(resolvedSession, params);
             synchronized (this) {
-                if (active == turn && !turn.finished && turn.progress.resolved(null, params)) publish(turn);
+                if (active != turn || turn.finished || stopping == turn) return response;
+                PlanGate.onQuestionResolved(resolvedSession, params);
+                if (turn.progress.resolved(null, params)) publish(turn);
             }
             return response;
         }
@@ -981,7 +1023,7 @@ public final class WbAcpClient {
         return r == null ? new JSONObject() : r;
     }
 
-    private static HttpURLConnection gateway(String address) throws Exception {
+    private HttpURLConnection gateway(String address) throws Exception {
         URL url = new URL(address);
         if (!"http".equals(url.getProtocol()) || !"127.0.0.1".equals(url.getHost())
                 || url.getPort() <= 0 || url.getPort() != LocalServer.currentPort()) {
@@ -990,6 +1032,7 @@ public final class WbAcpClient {
         HttpURLConnection c = (HttpURLConnection) url.openConnection(java.net.Proxy.NO_PROXY);
         c.setInstanceFollowRedirects(false);
         c.setRequestProperty("x-wb-token", LocalServer.keys().app);
+        if (externalLane) c.setRequestProperty("x-wb-lane", "external");
         return c;
     }
 
@@ -1188,6 +1231,7 @@ public final class WbAcpClient {
      * 删不掉不报错（引擎侧本来也会回收过期会话）。
      */
     public void closeSession(String sessionId, String cwd) {
+        if (externalLane) PlanGate.closeExternal(sessionId);
         try {
             String url = baseUrl + "/api/v1/sessions/"
                     + java.net.URLEncoder.encode(sessionId, "UTF-8")
@@ -1206,7 +1250,7 @@ public final class WbAcpClient {
     public synchronized void reset() {
         stopNotifyStream();
         abort();
-        PlanGate.resetAll();
+        if (!externalLane) PlanGate.resetAll();
         connectionId = null;
         sessionId = null;
         sessionPrompted = false;

@@ -286,8 +286,14 @@ final class LocalServer implements Runnable {
         if (body == null || body.length > 65536) throw new GatewayRequest.Invalid(413);
         try {
             org.json.JSONObject j = new org.json.JSONObject(new String(body, StandardCharsets.UTF_8));
+            if ("tool_result".equals(j.optString("event", ""))) {
+                String note = PlanGate.onToolResult(j.optString("session_id", ""),
+                        j.optString("tool_name", ""), j.optString("call_id", ""), j.optBoolean("failed", false));
+                json(out, new org.json.JSONObject().put("allow", true).put("note", note == null ? "" : note).toString());
+                return;
+            }
             String reason = PlanGate.denyReason(j.optString("session_id", ""), j.optString("tool_name", ""),
-                    j.optString("call_id", ""));
+                    j.optString("call_id", ""), j.optBoolean("plan", false));
             if (reason == null) json(out, "{\"allow\":true}");
             else json(out, new org.json.JSONObject().put("allow", false).put("reason", reason).toString());
         } catch (Exception e) {
@@ -922,6 +928,8 @@ final class LocalServer implements Runnable {
                 "adbConnected", e.adbConnected,
                 "vscreen", object("available", e.vscreenAvailable, "running", e.vscreenRunning),
                 "cwd", e.cwd,
+                "planReady", PlanGate.isProtectionReady(),
+                "planError", PlanGate.protectionError(),
                 "termux", object("installed", hasPkg("com.termux"), "usable", e.privUid == 0)).toString();
     }
 

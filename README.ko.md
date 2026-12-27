@@ -4,7 +4,7 @@
 
 **스마트폰에서 하던 일을 AI에게 맡겨 보세요.** WorkBuddy 계정으로 로그인하면 기기의 파일을 정리하고 명령을 실행하거나 권한을 허용한 범위에서 앱을 조작할 수 있습니다. 작업 엔진이 스마트폰에서 실행되므로 PC 연결이나 별도의 API 키가 필요 없습니다.
 
-**[APK 다운로드](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha84/wb-2.0.0-alpha84-arm64.apk)** · Android 8.0+ · arm64-v8a · [빠른 시작](#quick-start)
+**[APK 다운로드](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk)** · Android 8.0+ · arm64-v8a · [빠른 시작](#quick-start)
 
 > 이렇게 요청해 보세요. “다운로드 폴더에서 이번 주 PDF를 날짜순으로 정리해서 표로 보여 줘. 이름이 비슷한 파일끼리 표시하고 파일은 아직 옮기지 마.”
 
@@ -317,6 +317,17 @@ Android 알림을 허용하면 알림창에서 현재 단계, 경과 시간, 도
 ---
 
 ## 버전 기록
+
+**2.0.0-alpha85** · Android 8.0+ · arm64-v8a · [APK 다운로드](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk) · [릴리스 노트](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha85)
+
+### alpha85 · 계획 확인 및 실행 진행 상황
+
+alpha84를 삭제하지 않고 바로 업데이트할 수 있습니다.
+
+- 계획 카드에서 실행, 수정, 위임 또는 보류를 선택할 수 있습니다. 버튼 이름을 인용하거나 의미를 묻는 것만으로는 계획이 승인되지 않습니다.
+- 실행 표시줄을 펼치면 승인한 계획과 최근 도구 호출 3건의 상태를 볼 수 있습니다. 도구 실패가 두 번 연속 보고되면 추가 호출을 일시 중지합니다.
+- 프리셋을 계정별로 저장하며 저장에 실패해도 초안을 유지합니다. 기존 프리셋은 업데이트 후 처음 확인된 계정으로 이전됩니다. /v1은 필요할 때 별도 엔진을 시작하고 개인 설정이 없는 프롬프트를 사용하므로 메모리 사용량이 늘어날 수 있습니다.
+- 파일 경로로 시작하는 요청의 확인 누락, 대용량 입력 차단 및 업데이트 알림이 확인 창을 가리는 문제를 수정했습니다.
 
 **2.0.0-alpha84** · Android 8.0+ · arm64-v8a · [APK 다운로드](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha84/wb-2.0.0-alpha84-arm64.apk) · [릴리스 노트](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha84)
 

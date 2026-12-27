@@ -93,13 +93,20 @@ public class MainActivity extends FlutterActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        // 从系统设置/Shizuku 返回后，权限可能已经变化：刷新提示词文件里的环境段。
-        PromptManager.refreshAsync(getApplicationContext());
-        try {
-            PlanHooks.ensure(getApplicationContext(), Engine.homeDir(getApplicationContext()),
-                    new java.io.File(getApplicationInfo().nativeLibraryDir, "libnode.so"));
-        } catch (Throwable ignored) {
-        }
+        // 从系统设置/Shizuku 返回后，权限可能已经变化：后台刷新提示词环境并核验计划钩子（不阻塞主线程）。
+        final Context app = getApplicationContext();
+        PromptManager.refreshAsync(app);
+        Thread t = new Thread(() -> {
+            try {
+                boolean ready = PlanHooks.ensure(app, Engine.homeDir(app),
+                        new java.io.File(app.getApplicationInfo().nativeLibraryDir, "libnode.so"));
+                PlanGate.setProtectionReady(ready, ready ? "" : "计划保护未就绪，请点击重试");
+            } catch (Throwable ignored) {
+                PlanGate.setProtectionReady(false, "计划保护未就绪，请点击重试");
+            }
+        }, "wb-plan-hooks-verify");
+        t.setDaemon(true);
+        t.start();
     }
 
     @Override
@@ -275,15 +282,37 @@ public class MainActivity extends FlutterActivity {
                 return;
             }
             case "promptReset": {
+                final String scope = call.argument("scope");
                 final Context app = getApplicationContext();
                 new Thread(() -> {
                     try {
-                        String out = PromptManager.resetDefault(app);
+                        String out = PromptManager.resetDefault(app, scope);
                         runOnUiThread(() -> result.success(out));
                     } catch (Throwable th) {
                         runOnUiThread(() -> result.error("PROMPT_RESET", String.valueOf(th.getMessage()), null));
                     }
                 }, "wb-prompt-reset").start();
+                return;
+            }
+            case "promptSetAccount": {
+                final Context app = getApplicationContext();
+                final String account = call.argument("account");
+                new Thread(() -> {
+                    try {
+                        PromptManager.setAccount(app, account);
+                        runOnUiThread(() -> result.success(true));
+                    } catch (Throwable th) {
+                        runOnUiThread(() -> result.error("PROMPT_ACCOUNT", String.valueOf(th.getMessage()), null));
+                    }
+                }, "wb-prompt-account").start();
+                return;
+            }
+            case "repairPlan": {
+                final Context app = getApplicationContext();
+                new Thread(() -> {
+                    boolean ok = Engine.repairPlan(app);
+                    runOnUiThread(() -> result.success(ok));
+                }, "wb-plan-repair").start();
                 return;
             }
             case "permStatus": {
@@ -434,6 +463,10 @@ public class MainActivity extends FlutterActivity {
                 return;
             case "acpPrompt":
                 try {
+                    if (!PromptManager.accountReady())
+                        throw new IllegalStateException("当前账号提示词尚未就绪，请检查存储空间后重试");
+                    if (!PlanGate.isProtectionReady())
+                        throw new IllegalStateException("计划保护未就绪，请点击重试");
                     acp.prompt(call.argument("text"), call.argument("parts"),
                             call.argument("memory"), call.argument("turn"), call.argument("sessionId"),
                             call.argument("memoryOwner"), call.argument("experienceRevisions"), call.argument("memoryScope"));
@@ -686,6 +719,8 @@ public class MainActivity extends FlutterActivity {
         m.put("port", LocalServer.currentPort());
         m.put("version", versionName());
         WbAcpClient.get().writeEnvironment(m);
+        m.put("planReady", PlanGate.isProtectionReady());
+        m.put("planError", PlanGate.protectionError());
         return m;
     }
 

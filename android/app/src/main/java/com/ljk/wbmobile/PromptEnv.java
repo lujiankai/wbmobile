@@ -16,6 +16,8 @@ final class PromptEnv {
     boolean allFiles = false;
     boolean sdcardWritable = false;
     boolean rootAvailable = false;
+    /** 是否真的探测过 root；被动读取环境时保持 false，避免打开面板就弹 su 授权。 */
+    boolean rootChecked = true;
     boolean shizukuInstalled = false;
     boolean shizukuAlive = false;
     boolean shizukuGranted = false;
@@ -31,7 +33,7 @@ final class PromptEnv {
     String signature() {
         return versionName + "|" + androidRelease + "|" + sdkInt + "|" + uid + "|" + level + "|"
                 + levelName + "|" + privUid + "|" + mode + "|" + cwd + "|" + home + "|"
-                + allFiles + "|" + sdcardWritable + "|" + rootAvailable + "|" + shizukuInstalled + "|"
+                + allFiles + "|" + sdcardWritable + "|" + rootAvailable + "|" + rootChecked + "|" + shizukuInstalled + "|"
                 + shizukuAlive + "|" + shizukuGranted + "|" + shizukuUid + "|" + shizukuVersion + "|"
                 + adbConnected + "|" + adbState + "|" + vscreenAvailable + "|" + vscreenRunning + "|" + memoryEnabled;
     }
@@ -43,6 +45,7 @@ final class PromptEnv {
                 && eq(levelName, o.levelName) && privUid == o.privUid && eq(mode, o.mode)
                 && eq(cwd, o.cwd) && eq(home, o.home) && allFiles == o.allFiles
                 && sdcardWritable == o.sdcardWritable && rootAvailable == o.rootAvailable
+                && rootChecked == o.rootChecked
                 && shizukuInstalled == o.shizukuInstalled && shizukuAlive == o.shizukuAlive
                 && shizukuGranted == o.shizukuGranted && shizukuUid == o.shizukuUid
                 && shizukuVersion == o.shizukuVersion && adbConnected == o.adbConnected

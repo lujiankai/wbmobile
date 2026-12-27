@@ -21,12 +21,14 @@ final class Upstream {
 
     private final Config cfg;
     private volatile Session session;
+    private volatile Session extSession;
 
     Upstream(Config cfg) { this.cfg = cfg; }
 
     synchronized void useEngine(String password) {
         cfg.save("127.0.0.1", Engine.PORT, password);
         session = null;
+        extSession = null;
     }
 
     synchronized boolean isLocalEngine() {
@@ -118,8 +120,20 @@ final class Upstream {
         return session;
     }
 
+    /** /v1 兼容接口使用的独立中性引擎会话（端口 8892），不与主引擎共用提示词文件。 */
+    private synchronized Session currentExternal() {
+        String base = "http://127.0.0.1:" + Engine.EXT_PORT;
+        if (extSession == null || !base.equals(extSession.base)
+                || System.nanoTime() - extSession.since >= TimeUnit.HOURS.toNanos(6)) {
+            extSession = login(base, cfg.password());
+        }
+        return extSession;
+    }
+
     void proxy(GatewayRequest request, byte[] data, OutputStream out) throws IOException {
-        Session active = current();
+        boolean external = request.headers != null
+                && "external".equalsIgnoreCase(request.headers.get("x-wb-lane"));
+        Session active = external ? currentExternal() : current();
         if (active == null) {
             LocalServer.err(out, 502, "UPSTREAM_DOWN", "上游未就绪，或登录失败");
             return;
@@ -149,7 +163,13 @@ final class Upstream {
             send(c, data);
             int status = c.getResponseCode();
             if (status == 401) {
-                synchronized (this) { if (session == active) session = null; }
+                synchronized (this) {
+                    if (external) {
+                        if (extSession == active) extSession = null;
+                    } else if (session == active) {
+                        session = null;
+                    }
+                }
             }
             if (reply) {
                 LocalServer.writeAll(out, status, "application/json", "{}".getBytes(StandardCharsets.UTF_8));

@@ -102,4 +102,15 @@ public class UpdateCheckerTest {
         assertFalse(UpdateChecker.trustedUpdateUrl(null));
         assertFalse(UpdateChecker.trustedUpdateUrl(""));
     }
+
+    @Test public void onlyCompleteCompatibleApks() throws Exception {
+        JSONArray a = new JSONArray()
+                .put(asset("wb-arm64.apk", "x").put("size", 0))
+                .put(asset("wb-arm64.apk", "x").put("state", "starter"))
+                .put(asset("wb-x86_64.apk", "x")).put(asset("wb-armeabi-v7a.apk", "x"));
+        assertNull(UpdateChecker.pickApk(a));
+        a.put(asset("wb-universal.apk", "ok").put("state", "uploaded"));
+        assertEquals("ok", UpdateChecker.pickApk(a).getString("browser_download_url"));
+    }
+
 }

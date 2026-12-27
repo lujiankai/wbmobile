@@ -2,7 +2,6 @@ package com.ljk.wbmobile;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Process;
 import org.json.JSONArray;
@@ -13,6 +12,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -23,26 +23,33 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * 手机版系统提示词管理器。
+ * 手机版系统提示词管理器（配置、事务保存、账号隔离与 /v1 中性提示词）。
  *
- * 文件位置：<Engine HOME>/.codebuddy/wb-system-prompt.md
- * 引擎通过 --system-prompt-file 指向它；引擎脚本在每次模型调用时重新
- * readFileSync 该文件（Agent.getSystemPrompt -> getCliSystemPromptOverride），
- * 因此权限/连接状态或预设变化后，原子改写文件即可在下一轮生效，无需重启引擎。
+ * 文件位置：
+ *  - 主会话：<Engine HOME>/.codebuddy/wb-system-prompt.md （引擎 --system-prompt-file，每轮重新读取）
+ *  - /v1 外部接口：<Engine HOME>/.codebuddy/wb-system-prompt-external.md （独立引擎读取，中性配置）
+ *
+ * 保存是事务性的：先写临时文件并回读核验，再替换目标并回读；写配置并回读，任何一步失败都会
+ * 回滚文件与配置并返回 ok=false，预览只显示磁盘上实际生效的内容及来源。
+ * 预设按 WorkBuddy 账号（userId）隔离存储；未识别账号时使用本地默认槽并仅在首次升级时迁移一次。
  */
 public final class PromptManager {
     private PromptManager() {}
 
     static final String PREF = "wb_ui";
     static final String K_CONFIG = "sysprompt.config";
+    static final String K_MIGRATED = "sysprompt.migrated";
+    // Only bind the authenticated account for the lifetime of this process.
+    private static String activeScope = "";
+    private static volatile boolean accountReady = false;
+    static boolean accountReady() { return accountReady; }
     static final String FILE_NAME = "wb-system-prompt.md";
+    static final String EXTERNAL_FILE_NAME = "wb-system-prompt-external.md";
     static final int MAX_PRESETS = 20;
     static final int MAX_NAME = 60;
     static final int MAX_CONTENT = 20000;
 
     private static final Object LOCK = new Object();
-    private static volatile String lastFileContent = "";
-    private static volatile File lastFile;
     private static String lastEnvSig = null;
     private static String lastEnvAt = "";
 
@@ -57,22 +64,75 @@ public final class PromptManager {
         }
     }
 
-    static JSONObject loadConfig(Context context) {
-        String raw = pref(context).getString(K_CONFIG, "");
-        if (raw == null || raw.isEmpty()) return defaults();
-        try {
-            return normalize(new JSONObject(raw), false);
-        } catch (Throwable e) {
-            return defaults();
-        }
-    }
-
     private static SharedPreferences pref(Context c) {
         return c.getSharedPreferences(PREF, Context.MODE_PRIVATE);
     }
 
     private static String newId() {
         return "p_" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+    }
+
+    private static String scopeHash(String account) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] out = md.digest(account.getBytes(StandardCharsets.UTF_8));
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < 8 && i < out.length; i++) {
+                b.append(String.format(Locale.US, "%02x", out[i] & 255));
+            }
+            return b.toString();
+        } catch (Throwable t) {
+            return Integer.toHexString(account.hashCode());
+        }
+    }
+
+    private static String configKey(Context context) {
+        return K_CONFIG + "." + (activeScope.isEmpty() ? "guest" : activeScope);
+    }
+
+    public static void setAccount(Context context, String account) {
+        String a = account == null ? "" : account.trim();
+        synchronized (LOCK) {
+            String scope = a.isEmpty() ? "" : scopeHash(a);
+            if (!scope.equals(activeScope)) {
+                accountReady = false;
+                PlanGate.resetAll();
+                activeScope = scope;
+            }
+            sync(context);
+            if (!accountReady) throw new IllegalStateException("提示词切换失败，请检查存储空间后重试");
+        }
+    }
+
+    private static void migrateLegacyIfNeeded(Context context, String key) {
+        try {
+            SharedPreferences sp = pref(context);
+            if ("1".equals(sp.getString(K_MIGRATED, ""))) return;
+            String legacy = sp.getString(K_CONFIG, "");
+            if (legacy == null || legacy.trim().isEmpty()) return;
+            try {
+                normalize(new JSONObject(legacy), false);
+            } catch (Throwable bad) {
+                return;
+            }
+            sp.edit().putString(key, legacy).putString(K_MIGRATED, "1").commit();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static JSONObject loadConfig(Context context) {
+        String key = configKey(context);
+        String raw = pref(context).getString(key, "");
+        if ((raw == null || raw.isEmpty()) && !activeScope.isEmpty()) {
+            migrateLegacyIfNeeded(context, key);
+            raw = pref(context).getString(key, "");
+        }
+        if (raw == null || raw.isEmpty()) return defaults();
+        try {
+            return normalize(new JSONObject(raw), false);
+        } catch (Throwable e) {
+            return defaults();
+        }
     }
 
     private static JSONObject normalize(JSONObject in, boolean strict) throws Exception {
@@ -127,24 +187,139 @@ public final class PromptManager {
         return new JSONObject().put("mode", mode).put("active", active).put("presets", new JSONArray(list));
     }
 
-    static String saveConfigJson(Context context, String json) throws Exception {
-        JSONObject in = new JSONObject(json == null ? "{}" : json);
-        JSONObject cfg = normalize(in, true);
-        pref(context).edit().putString(K_CONFIG, cfg.toString()).commit();
-        return stateJson(context);
+    /** 事务保存：写文件并核验 → 写配置并核验；任何一步失败回滚并返回 ok=false（不抛异常）。 */
+    static String saveConfigJson(Context context, String json) {
+        synchronized (LOCK) {
+            JSONObject cfg;
+            try {
+                JSONObject in = new JSONObject(json == null ? "{}" : json);
+                if (in.has("scope") && !activeScope.equals(in.optString("scope", "")))
+                    return errorState(context, "登录账号已变化，请重新打开预设");
+                cfg = normalize(in, true);
+            } catch (Throwable bad) {
+                return errorState(context, "提示词配置无效：" + shortError(bad));
+            }
+            return commitConfig(context, cfg);
+        }
     }
 
-    static String resetDefault(Context context) throws Exception {
-        JSONObject cfg = loadConfig(context);
-        JSONObject out = new JSONObject().put("mode", PromptComposer.MODE_DEFAULT)
-                .put("active", "").put("presets", cfg.optJSONArray("presets") == null ? new JSONArray() : cfg.optJSONArray("presets"));
-        pref(context).edit().putString(K_CONFIG, out.toString()).commit();
-        return stateJson(context);
+    static String resetDefault(Context context, String scope) {
+        synchronized (LOCK) {
+            if (scope != null && !activeScope.equals(scope))
+                return errorState(context, "登录账号已变化，请重新打开预设");
+            try {
+                JSONObject cfg = loadConfig(context);
+                JSONObject out = new JSONObject().put("mode", PromptComposer.MODE_DEFAULT)
+                        .put("active", "")
+                        .put("presets", cfg.optJSONArray("presets") == null
+                                ? new JSONArray() : cfg.optJSONArray("presets"));
+                return commitConfig(context, normalize(out, true));
+            } catch (Throwable bad) {
+                return errorState(context, "恢复默认失败：" + shortError(bad));
+            }
+        }
+    }
+
+    private static String commitConfig(Context context, JSONObject cfg) {
+        boolean mem = Engine.memoryEnabled(context);
+        PromptEnv env;
+        try {
+            env = collectEnv(context, mem);
+            stampEnv(env);
+        } catch (Throwable bad) {
+            return errorState(context, "读取运行环境失败：" + shortError(bad));
+        }
+        PromptComposer.Layered layered;
+        try {
+            layered = PromptComposer.compose(env, mem, cfg.optString("mode"), activeContent(cfg));
+        } catch (Throwable bad) {
+            return errorState(context, "组装提示词失败：" + shortError(bad));
+        }
+        File target = promptFile(context);
+        boolean hadOld = target.isFile();
+        byte[] oldBytes = hadOld ? readFileBytes(target) : null;
+        if (hadOld && oldBytes == null) return errorState(context, "无法备份当前提示词，未覆盖文件");
+        String key = configKey(context);
+        String oldRaw = "";
+        try {
+            oldRaw = pref(context).getString(key, "");
+        } catch (Throwable ignored) {
+        }
+
+        // 1) 先写目标文件并回读核验（临时路径不可写时直接失败，不会假装成功）
+        String err = writeVerified(target, layered.effective);
+        if (err != null) {
+            if (!java.util.Arrays.equals(oldBytes, readFileBytes(target)) &&
+                    !restoreFile(target, hadOld, oldBytes)) accountReady = false;
+            return errorState(context, "提示词文件写入失败：" + err);
+        }
+        // 2) 提交配置并回读
+        boolean committed = false;
+        try {
+            committed = pref(context).edit().putString(key, cfg.toString()).commit();
+        } catch (Throwable ignored) {
+        }
+        String readback = null;
+        try {
+            readback = pref(context).getString(key, "");
+        } catch (Throwable ignored) {
+        }
+        if (!committed || !cfg.toString().equals(readback)) {
+            boolean restored = restoreFile(target, hadOld, oldBytes);
+            try {
+                pref(context).edit().putString(key, oldRaw == null ? "" : oldRaw).commit();
+            } catch (Throwable ignored) {
+            }
+            if (!restored) accountReady = false;
+            return errorState(context, restored
+                    ? "配置保存未生效（已恢复原提示词文件）"
+                    : "配置保存未生效，且原提示词文件恢复失败，请检查存储空间");
+        }
+        accountReady = true;
+        // 3) 外部接口中性提示词独立文件同步刷新（失败不影响主配置，但由其独立写入）
+        try {
+            writeIfChanged(externalPromptFile(Engine.homeDir(context)),
+                    PromptComposer.composeExternal(env).effective);
+        } catch (Throwable ignored) {
+        }
+        try {
+            JSONObject out = new JSONObject(stateJson(context));
+            out.put("ok", true);
+            return out.toString();
+        } catch (Throwable bad) {
+            JSONObject out = new JSONObject();
+            try {
+                out.put("ok", true).put("effectivePrompt", layered.effective)
+                        .put("effectiveChars", layered.effective.length())
+                        .put("effectiveTokens", PromptComposer.estimateTokens(layered.effective));
+            } catch (Throwable ignored) {
+            }
+            return out.toString();
+        }
+    }
+
+    private static String errorState(Context context, String message) {
+        JSONObject out = new JSONObject();
+        try {
+            try {
+                out = new JSONObject(stateJson(context));
+            } catch (Throwable ignored) {
+            }
+            out.put("ok", false);
+            out.put("error", message == null ? "" : message);
+        } catch (Throwable ignored) {
+        }
+        return out.toString();
+    }
+
+    private static String shortError(Throwable t) {
+        String m = t.getMessage();
+        return m == null || m.isEmpty() ? t.getClass().getSimpleName() : m;
     }
 
     private static void stampEnv(PromptEnv e) {
         String sig = e.signature();
-        if (sig.equals(lastEnvSig) && !lastEnvAt.isEmpty()) {
+        if (sig.equals(lastEnvSig) && lastEnvAt != null && !lastEnvAt.isEmpty()) {
             e.updatedAt = lastEnvAt;
         } else {
             lastEnvSig = sig;
@@ -165,7 +340,11 @@ public final class PromptManager {
 
     // ------------------------------------------------------------------ 环境快照
 
-    /** 采集当前实际运行环境；LocalServer /_env 与系统提示词共用这一份结果，避免面板和实际通道不一致。 */
+    /**
+     * 采集当前运行环境；LocalServer /_env、提示词与保存预览共用这一份结果。
+     * 被动读取：不重置通道缓存、不主动探测 root（只有明确选择了 root 启动方式才探测），
+     * 避免打开提示词面板或预览时触发 su 授权。
+     */
     static PromptEnv collectEnv(Context context, boolean memoryEnabled) {
         PromptEnv e = new PromptEnv();
         try {
@@ -181,22 +360,23 @@ public final class PromptManager {
         e.androidRelease = Build.VERSION.RELEASE == null ? "?" : Build.VERSION.RELEASE;
         e.sdkInt = Build.VERSION.SDK_INT;
         e.uid = Process.myUid();
-        // 每次刷新都让通道重新探测，避免 Shizuku 授权变化后一直用旧缓存。
-        Priv.reset();
-        int level = Priv.level(context);
+        int level = Priv.levelNoProbe(context);
         e.level = level;
         e.levelName = Priv.name(level);
         e.mode = Priv.mode(context);
-        e.privUid = Priv.uid(context);
+        e.privUid = Priv.uidFor(level);
         e.cwd = Engine.engineCwd(context);
         e.home = Engine.homeDir(context).getAbsolutePath();
         e.allFiles = Priv.allFiles();
         boolean canWriteSd = false;
         try {
             canWriteSd = new File("/sdcard").canWrite();
-        } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {
+        }
         e.sdcardWritable = e.allFiles || canWriteSd;
-        e.rootAvailable = Priv.probeRoot();
+        // 只在明确选择 root 启动方式时探测；普通/自动模式显示“未检查”，由运行环境面板的主动检查探测。
+        e.rootChecked = "root".equals(e.mode);
+        e.rootAvailable = e.rootChecked && Priv.probeRoot();
         e.shizukuInstalled = Priv.shizukuInstalled(context);
         e.shizukuAlive = e.shizukuInstalled && Priv.shizukuAlive();
         e.shizukuGranted = e.shizukuAlive && Priv.shizukuGranted();
@@ -208,7 +388,7 @@ public final class PromptManager {
         } catch (Throwable ignored) {
             e.adbState = "";
         }
-        e.vscreenAvailable = level != Priv.APP;
+        e.vscreenAvailable = level != 0;
         try {
             e.vscreenRunning = VScreen.alive(context);
         } catch (Throwable ignored) {
@@ -228,19 +408,43 @@ public final class PromptManager {
         return promptFile(Engine.homeDir(context));
     }
 
+    static File externalPromptFile(File home) {
+        return new File(new File(home, ".codebuddy"), EXTERNAL_FILE_NAME);
+    }
+
+    static File externalPromptFile(Context context) {
+        return externalPromptFile(Engine.homeDir(context));
+    }
+
     static String launchArgs(File home) {
         String path = promptFile(home).getAbsolutePath();
         return " --system-prompt-file '" + path.replace("'", "'\\''") + "'";
     }
 
-    /** 引擎启动脚本使用：按指定 HOME 与记忆开关写入提示词文件。 */
+    static String externalLaunchArgs(File home) {
+        String path = externalPromptFile(home).getAbsolutePath();
+        return " --system-prompt-file '" + path.replace("'", "'\\''") + "'";
+    }
+
+    /** 引擎启动脚本使用：按指定 HOME 与记忆开关写入主提示词与外部中性提示词。 */
     static void syncForEngineStart(Context context, File home, boolean useMemory) {
         synchronized (LOCK) {
             PromptEnv env = collectEnv(context, useMemory);
             stampEnv(env);
             JSONObject cfg = loadConfig(context);
             PromptComposer.Layered l = PromptComposer.compose(env, useMemory, cfg.optString("mode"), activeContent(cfg));
-            writeIfChanged(promptFile(home), l.effective);
+            accountReady = writeIfChanged(promptFile(home), l.effective);
+            writeIfChanged(externalPromptFile(home), PromptComposer.composeExternal(env).effective);
+        }
+    }
+
+    /** /v1 独立引擎启动前写入中性提示词文件（不读取账号预设与个人记忆开关）。 */
+    static void syncExternalForStart(Context context, File home, boolean memoryEnabled) {
+        synchronized (LOCK) {
+            PromptEnv env = collectEnv(context, memoryEnabled);
+            stampEnv(env);
+            if (!writeIfChanged(externalPromptFile(home), PromptComposer.composeExternal(env).effective))
+                throw new IllegalStateException("外部接口提示词写入失败");
         }
     }
 
@@ -250,19 +454,25 @@ public final class PromptManager {
             boolean mem = Engine.memoryEnabled(context);
             PromptEnv env = collectEnv(context, mem);
             stampEnv(env);
-            JSONObject cfg = loadConfig(context);
-            PromptComposer.Layered l = PromptComposer.compose(env, mem, cfg.optString("mode"), activeContent(cfg));
-            writeIfChanged(promptFile(context), l.effective);
+            writeRuntimeFiles(context, env, true);
         }
+    }
+
+    private static void writeRuntimeFiles(Context context, PromptEnv env, boolean includeMain) {
+        if (includeMain) {
+            JSONObject cfg = loadConfig(context);
+            PromptComposer.Layered l = PromptComposer.compose(env, env.memoryEnabled,
+                    cfg.optString("mode"), activeContent(cfg));
+            accountReady = writeIfChanged(promptFile(context), l.effective);
+        }
+        writeIfChanged(externalPromptFile(context), PromptComposer.composeExternal(env).effective);
     }
 
     /** 使用已采集的环境快照刷新提示词（LocalServer.envJson 用，避免重复探测）。 */
     static void applyEnvSync(Context context, PromptEnv env) {
         synchronized (LOCK) {
             stampEnv(env);
-            JSONObject cfg = loadConfig(context);
-            PromptComposer.Layered l = PromptComposer.compose(env, env.memoryEnabled, cfg.optString("mode"), activeContent(cfg));
-            writeIfChanged(promptFile(context), l.effective);
+            writeRuntimeFiles(context, env, true);
         }
     }
 
@@ -279,28 +489,30 @@ public final class PromptManager {
         t.start();
     }
 
-    private static void writeIfChanged(File target, String text) {
-        if (target == null || text == null) return;
-        byte[] data = text.getBytes(StandardCharsets.UTF_8);
+    private static boolean writeIfChanged(File target, String text) {
+        if (target == null || text == null) return false;
         try {
-            if (target.isFile() && target.length() == data.length) {
-                FileInputStream in = new FileInputStream(target);
-                try {
-                    byte[] old = readAllBytes(in);
-                    if (java.util.Arrays.equals(old, data)) {
-                        lastFile = target;
-                        lastFileContent = text;
-                        return;
-                    }
-                } finally {
-                    in.close();
-                }
+            if (target.isFile()) {
+                String old = readFileText(target);
+                if (text.equals(old)) return true;
             }
-        } catch (Throwable ignored) {}
+            String err = writeVerified(target, text);
+            if (err != null) GwLog.i("system prompt write failed: " + err);
+            return err == null;
+        } catch (Throwable e) {
+            GwLog.i("system prompt write failed");
+            return false;
+        }
+    }
+
+    /** 写临时文件 → 回读核验 → 替换目标 → 再回读核验。返回 null 成功，否则错误说明。 */
+    private static String writeVerified(File target, String text) {
+        if (target == null || text == null) return "目标或内容为空";
+        File dir = target.getParentFile();
         try {
-            File dir = target.getParentFile();
-            if (dir != null && !dir.isDirectory()) dir.mkdirs();
-            File tmp = new File(dir, FILE_NAME + ".tmp");
+            if (dir != null && !dir.isDirectory() && !dir.mkdirs()) return "无法创建目录";
+            File tmp = new File(dir, target.getName() + ".tmp");
+            byte[] data = text.getBytes(StandardCharsets.UTF_8);
             FileOutputStream out = new FileOutputStream(tmp);
             try {
                 out.write(data);
@@ -308,37 +520,76 @@ public final class PromptManager {
             } finally {
                 out.close();
             }
-            tmp.setReadable(false, false);
-            tmp.setReadable(true, true);
-            if (!tmp.renameTo(target)) {
-                FileOutputStream direct = new FileOutputStream(target);
-                try {
-                    direct.write(data);
-                    direct.flush();
-                } finally {
-                    direct.close();
-                }
+            String tmpBack = readFileText(tmp);
+            if (!text.equals(tmpBack)) {
+                //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
+                return "临时文件回读不一致";
             }
-            lastFile = target;
-            lastFileContent = text;
-        } catch (Throwable e) {
-            GwLog.i("system prompt write failed");
+            java.nio.file.Files.move(tmp.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            if (!text.equals(readFileText(target))) return "目标文件回读不一致";
+            return null;
+        } catch (Throwable t) {
+            return shortError(t);
         }
     }
 
-    private static byte[] readAllBytes(FileInputStream in) throws Exception {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        byte[] buf = new byte[4096];
-        int n;
-        while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-        return bos.toByteArray();
+    private static boolean restoreFile(File target, boolean hadOld, byte[] oldBytes) {
+        try {
+            if (!hadOld || oldBytes == null) {
+                //noinspection ResultOfMethodCallIgnored
+                return !target.exists() || target.delete();
+            }
+            return writeVerified(target, new String(oldBytes, StandardCharsets.UTF_8)) == null;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static String readFileText(File f) {
+        try {
+            if (f == null || !f.isFile()) return null;
+            byte[] b = readFileBytes(f);
+            return b == null ? null : new String(b, StandardCharsets.UTF_8);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static byte[] readFileBytes(File f) {
+        FileInputStream in = null;
+        try {
+            in = new FileInputStream(f);
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            return bos.toByteArray();
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ 状态给 UI
 
+    /**
+     * 读取当前状态（只读被动，不探测 root、不重写文件）。预览以磁盘上的提示词文件为准：
+     * 文件缺失时 effectivePrompt 为空，不再用内存拼装的内容冒充已生效。
+     */
     static String stateJson(Context context) throws Exception {
-        sync(context);
+        synchronized (LOCK) { return snapshot(context); }
+    }
+
+    private static String snapshot(Context context) throws Exception {
         boolean mem = Engine.memoryEnabled(context);
         PromptEnv env = collectEnv(context, mem);
         stampEnv(env);
@@ -361,7 +612,6 @@ public final class PromptManager {
             }
         }
         JSONObject layers = new JSONObject();
-        int total = 0;
         int core = PromptComposer.estimateTokens(l.core);
         int tools = PromptComposer.estimateTokens(l.tools);
         int envT = PromptComposer.estimateTokens(l.env);
@@ -371,17 +621,11 @@ public final class PromptManager {
                 .put("memory", memT).put("behavior", behT)
                 .put("total", PromptComposer.estimateTokens(l.effective));
         File f = promptFile(context);
-        String actual = l.effective;
-        try {
-            if (f.isFile()) {
-                FileInputStream in = new FileInputStream(f);
-                try {
-                    actual = new String(readAllBytes(in), StandardCharsets.UTF_8);
-                } finally {
-                    in.close();
-                }
-            }
-        } catch (Throwable ignored) {}
+        String disk = f.isFile() ? readFileText(f) : null;
+        boolean exists = disk != null;
+        String actual = exists ? disk : "";
+        boolean matches = exists && l.effective.equals(disk);
+        String account = activeScope;
         return new JSONObject()
                 .put("ok", true)
                 .put("mode", PromptComposer.normalizeMode(mode))
@@ -390,6 +634,11 @@ public final class PromptManager {
                 .put("effectivePrompt", actual)
                 .put("effectiveChars", actual.length())
                 .put("effectiveTokens", PromptComposer.estimateTokens(actual))
+                .put("previewSource", exists ? "file" : "missing")
+                .put("fileExists", exists)
+                .put("fileMatchesConfig", matches)
+                .put("accountScoped", !account.isEmpty())
+                .put("scope", account)
                 .put("layers", layers)
                 .put("memoryEnabled", mem)
                 .put("envUpdatedAt", env.updatedAt)

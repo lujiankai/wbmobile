@@ -17,6 +17,7 @@ import 'wb/memory.dart';
 import 'wb/memory_ui.dart';
 import 'wb/native_messages.dart';
 import 'wb/permission.dart';
+import 'wb/plan_dialog.dart';
 import 'wb/press_scale.dart';
 import 'wb/prompt_ui.dart';
 import 'wb/question_dialog.dart';
@@ -54,10 +55,32 @@ Future<void> kvSet(String key, String? value) async {
   } catch (_) {}
 }
 
+/// 把当前 WorkBuddy 账号同步给原生提示词管理器：预设按账号隔离，/v1 使用独立中性提示词。
+Future<void> syncPromptAccount(String account) async {
+  try {
+    await _kv.invokeMethod('promptSetAccount', {'account': account});
+  } catch (_) {}
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await languages.restore();
   runApp(const WbApp());
+}
+
+/// 只有已注册且不执行工具的控制命令才按斜杠命令处理；/sdcard/... 等文件路径按普通消息处理。
+const _slashControlCommands = <String>{
+  '/compact', '/clear', '/help', '/model', '/status', '/cost', '/skills',
+};
+
+bool isSlashControl(String text) {
+  final t = text.trim();
+  if (!t.startsWith('/')) return false;
+  var end = 0;
+  while (end < t.length && !RegExp(r'\s').hasMatch(t[end])) {
+    end++;
+  }
+  return _slashControlCommands.contains(t.substring(0, end).toLowerCase());
 }
 
 class WbApp extends StatefulWidget {
@@ -206,6 +229,7 @@ class Msg {
   List<String> fileNames = const [];
   String thoughts = '';
   final List<Tool> tools = [];
+  String confirmedPlan = "";
   int ms = 0;
   bool failed = false;
   DateTime? t0;
@@ -375,6 +399,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   StreamSubscription<WbEvent>? _sub;
   Msg? _active; // 正在接收流式更新的那条机器人消息
   bool _busy = false;
+  bool _planExpanded = false;
+
+  bool _idleForUpdate() => mounted && !_starting && !_needLogin &&
+      !_preparing && !_uploading && !_switching && !_busy && _permissionRoute == null;
+
+  void _resumeUpdate() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_idleForUpdate()) unawaited(maybeShowPendingUpdate(context));
+    });
+  }
   bool _preparing = false;
   bool _restarting = false;
   bool _starting = false;
@@ -482,7 +516,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _boot();
     // 打开应用时检查新版本；有提示时展示更新内容，可更新 / 跳过此版本 / 稍后。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(checkAndPromptUpdate(context));
+      if (mounted) unawaited(checkAndPromptUpdate(context, idle: _idleForUpdate));
     });
   }
 
@@ -509,6 +543,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
     if (!_ready) return;
+    _resumeUpdate();
+    unawaited(_refreshEnvLive());
     if (!_busy && !_uploading) unawaited(_checkExpiry());
     // 只补前后台切换期间的事件，不在登录中重复创建会话。
     _bus.connect().catchError((Object e) {
@@ -646,6 +682,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
     } finally {
       if (mounted) setState(() => _starting = false);
+      _resumeUpdate();
     }
   }
 
@@ -991,7 +1028,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _experienceId = '';
     final hadSelection = _mem.selection != null || _mem.repeat.isNotEmpty || _mem.skipTurn;
     final text = _input.text.trim();
-    if (text.isEmpty || text.startsWith('/') || privateMemoryTurn(text)) {
+    if (text.isEmpty || isSlashControl(text) || privateMemoryTurn(text)) {
       _mem.repeat.clear();
     }
     _mem.inputChanged();
@@ -1025,7 +1062,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         sid.isEmpty ||
         _mem.skipTurn ||
         text.isEmpty ||
-        text.startsWith('/');
+        isSlashControl(text);
     if (blocked) {
       if (mounted && _mem.selection != null) setState(() => _mem.selection = null);
       return;
@@ -1066,7 +1103,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final sid = _bus.sessionId;
     if (!_memEnabled || _scopeConflict || owner == null || owner.isEmpty || sid == null || sid.isEmpty) return;
     final t = text.trim();
-    if (t.isEmpty || t.startsWith('/') || t.length > 500) return;
+    if (t.isEmpty || isSlashControl(t) || t.length > 500) return;
     try {
       final r = await MemApi.learn(
         owner: owner,
@@ -1106,11 +1143,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final acc = st['account'];
       final uid = acc is Map ? (acc['userId'] ?? '').toString() : '';
       if (st['authenticated'] == true && uid.isNotEmpty) {
+        await syncPromptAccount(uid);
         final o = await MemApi.ownerId(uid);
         if (o.isNotEmpty) owner = o;
+      } else {
+        await syncPromptAccount('');
       }
     } catch (_) {
       owner = null;
+      if (mounted && rest == _rest && !_busy) await syncPromptAccount('');
     }
     if (!mounted || rest != _rest) return;
     if (owner != _ownerId) {
@@ -1615,7 +1656,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _notice(tr.selectionNotAvailable);
       return false;
     }
-    final command = isCmd || text.startsWith('/');
+    final command = isCmd || isSlashControl(text);
     bool valid() => mounted && !_starting && !_switching && !_sessionDeleted &&
         _err == null && !_needLogin && !_scopeConflict && !_busy &&
         owner0 == _ownerId && sid0 == _bus.sessionId && project0 == _projectId &&
@@ -2192,7 +2233,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _busy = false;
       _stopping = false;
       _active = null;
+      _planExpanded = false;
     });
+    _resumeUpdate();
     final succeeded = error == null && !stopped;
     if (succeeded && !bot.isSummary && learn != null) learn();
     // 回复期间可能已经输入下一条草稿。按需查询会改变本机预算和去重记录。
@@ -2266,6 +2309,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return await Navigator.of(context).push(route);
     } finally {
       if (_permissionRoute == route) _permissionRoute = null;
+      _resumeUpdate();
     }
   }
 
@@ -2464,9 +2508,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   void _askInterruption(Map<String, dynamic> ir, String sessionId) {
     final input = ir['toolInput'];
+    final isPlan = input is Map && AskQuestion.parse(input['questions']).any((q) => q.isPlan);
     final interruptionId = (ir['interruptionId'] ?? '').toString();
     final toolId = (ir['toolCallId'] ??
-        (interruptionId.isNotEmpty ? interruptionId : _lastToolCallId)).toString();
+        (isPlan ? '' : (interruptionId.isNotEmpty ? interruptionId : _lastToolCallId))).toString();
     final sid = sessionId.isNotEmpty ? sessionId : _bus.sessionId ?? '';
     _queueQuestions('interrupt:$toolId:$interruptionId',
         input is Map ? input['questions'] : null, (answers) {
@@ -2485,6 +2530,29 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _queuePermission(key, (turn) async {
       if (questions.isEmpty) {
         await send(null);
+        return;
+      }
+      final plans = questions.where((q) => q.isPlan).toList();
+      if (plans.isNotEmpty) {
+        // 独立计划卡：按钮提交固定值，自由输入只走调整字段；不把模型给的选项标签当决定。
+        await _showPermissionRoute(DialogRoute<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => PlanDialog(
+            question: plans.first,
+            send: (answers) async {
+              if (!mounted || _active != turn || _stopping) return;
+              await send(answers);
+              if (!mounted || _active != turn || _msgs.isEmpty) return;
+              final choice = answers[plans.first.id];
+              setState(() {
+                _msgs.last.confirmedPlan = choice == 'wb:plan:approve' || choice == 'wb:plan:delegate'
+                    ? plans.first.text : '';
+                _planExpanded = false;
+              });
+            },
+          ),
+        ));
         return;
       }
       await _showPermissionRoute(DialogRoute<void>(
@@ -2613,7 +2681,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         child: Column(
           children: [
             if (!_needLogin) _topBar(),
+            if (!_needLogin && !_starting && _err == null && _env['planReady'] == false)
+              _planNotReadyBar(),
             if (_busy) _runIsland(),
+            if (_busy && _planExpanded && _msgs.isNotEmpty && _msgs.last.confirmedPlan.isNotEmpty)
+              _planProgress(_msgs.last),
             if (_switching) const LinearProgressIndicator(minHeight: 2),
             if (!compact && usage != null && usage.visible && !_switching && !_starting &&
                 !_needLogin && _err == null && !_sessionDeleted)
@@ -3200,6 +3272,73 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
+  /// 计划确认钩子未就绪：保留聊天与历史，暂停工具调用，提供重试入口。
+  Widget _planNotReadyBar() {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Wb.err.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(Wb.r12),
+        border: Border.all(color: Wb.err.withValues(alpha: 0.55)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.gpp_maybe_outlined, size: 16, color: Wb.err),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(tr.planNotReady,
+                style: TextStyle(color: Wb.err, fontSize: 12, height: 1.35)),
+          ),
+          TextButton(
+            onPressed: _repairPlan,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+              minimumSize: const Size(0, 30),
+            ),
+            child: Text(tr.planRetry, style: const TextStyle(fontSize: 12)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _repairPlan() async {
+    try {
+      await _native.invokeMethod<bool>('repairPlan');
+    } catch (_) {}
+    await _refreshEnvLive();
+  }
+
+  Future<void> _refreshEnvLive() async {
+    final rest = _rest;
+    if (rest == null) return;
+    try {
+      final live = await rest.envJson().timeout(const Duration(seconds: 3));
+      if (mounted && rest == _rest) setState(() => _env = {..._env, ...live});
+    } catch (_) {}
+  }
+
+  Widget _planProgress(Msg bot) {
+    final recent = bot.tools.reversed.take(3);
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: Wb.surfaceHi, borderRadius: BorderRadius.circular(12)),
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .23),
+      child: SingleChildScrollView(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final tool in recent)
+            Text('${tool.state(bot)} · ${tool.displayName}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: tool.color)),
+          if (recent.isNotEmpty) Divider(color: Wb.line),
+          Text(bot.confirmedPlan, style: TextStyle(color: Wb.text, fontSize: 12.5, height: 1.45)),
+        ]),
+      ),
+    );
+  }
+
   /// 运行岛：顶部胶囊，跑的时候才出现
   Widget _runIsland() {
     final bot = _msgs.isEmpty ? null : _msgs.last;
@@ -3232,6 +3371,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               ),
             ),
           ),
+          if (bot?.confirmedPlan.isNotEmpty == true)
+            IconButton(
+              tooltip: tr.planProgress,
+              visualDensity: VisualDensity.compact,
+              iconSize: 18,
+              icon: Icon(_planExpanded ? Icons.expand_less : Icons.fact_check_outlined, color: Wb.accent),
+              onPressed: () => setState(() => _planExpanded = !_planExpanded),
+            ),
           if (bot?.t0 != null)
             Expanded(
               flex: 2,
@@ -3288,6 +3435,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _showLogin({required bool expired, bool renew = false,
       Map<String, dynamic> status = const {}, bool signedOut = false}) {
     if (!mounted || _needLogin || _busy) return;
+    unawaited(syncPromptAccount(''));
     _loginTimer?.cancel();
     _memTimer?.cancel();
     _memSeq++;
@@ -4248,7 +4396,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 _mem.selection?.items.isEmpty == true &&
                 _mem.selection!.previous.isEmpty &&
                 _input.text.trim().isNotEmpty &&
-                !_input.text.trim().startsWith('/'))
+                !isSlashControl(_input.text.trim()))
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(

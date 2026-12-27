@@ -128,19 +128,34 @@ final class UpdateChecker {
         }
     }
 
+    /**
+     * 只接受上传完成、正大小、明确匹配 arm64-v8a 或标注 universal 的 APK。
+     * 架构不符、上传未完成（starter）或大小为 0 的包不推荐，避免把第一个 APK 当作通用包。
+     */
     static JSONObject pickApk(JSONArray assets) {
         if (assets == null) return null;
-        JSONObject fallback = null;
         for (int i = 0; i < assets.length(); i++) {
             JSONObject a = assets.optJSONObject(i);
             if (a == null) continue;
             String name = a.optString("name", "").toLowerCase(Locale.ROOT);
             String url = a.optString("browser_download_url", "");
             if (!name.endsWith(".apk") || url.isEmpty()) continue;
-            if (name.contains("arm64")) return a;
-            if (fallback == null) fallback = a;
+            String state = a.optString("state", "uploaded");
+            if (!"uploaded".equalsIgnoreCase(state)) continue;
+            if (a.optLong("size", 0) <= 0) continue;
+            if (!compatibleApk(name)) continue;
+            return a;
         }
-        return fallback;
+        return null;
+    }
+
+    /** 仅明确标注 arm64/aarch64 或 universal 的安装包可在当前 arm64-v8a 手机上安装。 */
+    static boolean compatibleApk(String lowerName) {
+        if (lowerName == null) return false;
+        String n = lowerName.toLowerCase(Locale.ROOT);
+        if (n.contains("arm64") || n.contains("aarch64")) return true;
+        if (n.contains("universal")) return true;
+        return false;
     }
 
     /** 只允许 GitHub 仓库自身的 Release 链接，避免被 API 数据里异常链接带到其它站点。 */
