@@ -939,6 +939,7 @@
   "accountCheckFailed": "계정을 확인하지 못했습니다. 초안은 유지됩니다. 연결을 확인하고 다시 시도하세요.",
   "planSending": "결정 전송 중…",
   "planProgress": "승인된 계획 및 최근 도구 보기",
+  "planStale": "현재 요청과 일치하지 않는 계획입니다. 작업을 중지한 후 다시 보내세요.",
   "planSendFailed": "답변을 보내지 못했습니다. 다시 시도하세요.",
   "planCardTitle": "계획 확인",
   "planApprove": "계획대로 실행",

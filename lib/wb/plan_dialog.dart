@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'language.dart';
 import 'questions.dart';
 import 'theme.dart';
@@ -17,10 +18,21 @@ class PlanDraft {
   bool adjusting = false;
   PlanDraft({this.readOnly = false});
 
-  static bool suggestsReadOnly(String text) => RegExp(
-    r'只读|仅读|仅查看|不修改|不要修改|read[ -]only|読み取りのみ|읽기 전용',
-    caseSensitive: false,
-  ).hasMatch(text);
+  // Reading a balance in another app still needs navigation and screenshots.
+  // Only suggest the file whitelist when the task actually concerns files.
+  static bool suggestsReadOnly(String text) {
+    bool matches(String pattern) =>
+        RegExp(pattern, caseSensitive: false).hasMatch(text);
+    final files = matches(
+      r'文件|目录|路径|文档|报表|日志|/sdcard/|/storage/|\b(files?|folders?|directories|directory|logs?)\b|ファイル|フォルダ|ディレクトリ|파일|폴더|디렉터리',
+    );
+    final phone = matches(
+      r'虚拟屏|主屏|手机界面|支付宝|微信|小程序|点击|点按|截屏|截图|应用内|vscreen|virtual screen|screenshot|tap on|仮想画面|スクリーンショット|가상 화면|스크린샷',
+    );
+    return files &&
+        !phone &&
+        matches(r'只读|仅读|仅查看|不修改|不要修改|read[ -]only|読み取りのみ|읽기 전용');
+  }
 
   Map<String, dynamic>? limits() {
     final n = int.tryParse(calls),
@@ -79,6 +91,7 @@ class _PlanDialogState extends State<PlanDialog> {
       PlanDraft(readOnly: PlanDraft.suggestsReadOnly(widget.question.text));
   bool sending = false, failed = false, invalid = false;
   bool expanded = false;
+  String? failureReason;
 
   Future<void> submit(String value) async {
     if (sending) return;
@@ -103,11 +116,18 @@ class _PlanDialogState extends State<PlanDialog> {
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         Navigator.of(context).pop();
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() {
           sending = false;
           failed = true;
+          final reason = e is PlatformException ? e.message : null;
+          failureReason = switch (reason) {
+            'WB_PLAN_STALE' => tr.planStale,
+            'WB_PLAN_NOT_READY' => tr.planNotReady,
+            '引擎尚未接收本次回复' => tr.answerNotReceived,
+            _ => null,
+          };
         });
       }
     }
@@ -331,7 +351,9 @@ class _PlanDialogState extends State<PlanDialog> {
                 ],
                 if (failed || invalid)
                   Text(
-                    failed ? lang.planSendFailed : lang.planInvalid,
+                    failed
+                        ? (failureReason ?? lang.planSendFailed)
+                        : lang.planInvalid,
                     style: TextStyle(color: Wb.err, fontSize: 12),
                   ),
                 if (!short) controls,

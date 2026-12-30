@@ -284,8 +284,23 @@ public final class WbAcpClient {
         main.post(() -> KeepAlive.onProgress(state));
     }
 
-    private void rememberQuestionCall(Turn turn, JSONObject message) {
-        if (message == null || !"_codebuddy.ai/question".equals(message.optString("method"))) return;
+    static void rememberQuestionCall(Turn turn, JSONObject message) {
+        if (message == null || turn.finished || !forSession(message, turn.session)) return;
+        if ("session/update".equals(message.optString("method"))) {
+            JSONObject params = message.optJSONObject("params");
+            JSONObject u = params == null ? null : params.optJSONObject("update");
+            if (u == null || !"session_info_update".equals(u.optString("sessionUpdate"))) return;
+            JSONObject meta = u.optJSONObject("_meta");
+            if (meta == null || meta.has("codebuddy.ai/historyReplay")) return;
+            JSONObject ir = meta.optJSONObject("codebuddy.ai/interruptionRequest");
+            if (ir == null || !"AskUserQuestion".equals(ir.optString("toolName"))
+                    || ir.isNull("toolCallId") || ir.optBoolean("isSubAgent", false)) return;
+            JSONObject input = ir.optJSONObject("toolInput");
+            if (input != null) PlanGate.observeCard(turn.session, ir.optString("toolCallId"),
+                    input.optJSONArray("questions"));
+            return;
+        }
+        if (!"_codebuddy.ai/question".equals(message.optString("method"))) return;
         Object id = message.opt("id");
         if (id == null || id == JSONObject.NULL) return;
         JSONObject p = message.optJSONObject("params");
@@ -298,7 +313,11 @@ public final class WbAcpClient {
                 if (callId.isEmpty()) callId = meta.optString("codebuddy.ai/toolCallId", "");
             }
         }
-        if (!callId.isEmpty()) turn.questionCallIds.put(String.valueOf(id), callId);
+        if (!callId.isEmpty()) {
+            turn.questionCallIds.put(String.valueOf(id), callId);
+            JSONObject schema = p.optJSONObject("schema");
+            PlanGate.observeCard(turn.session, callId, (schema == null ? p : schema).optJSONArray("questions"));
+        }
     }
 
     private void emitAccepted(Turn turn, JSONObject message, String raw) {
@@ -352,14 +371,15 @@ public final class WbAcpClient {
         }, 5000L);
     }
 
-    private static void checkPlanReply(Turn turn, String id, JSONObject payload) {
+    static void checkPlanReply(Turn turn, String id, JSONObject payload) {
         if (payload == null) return;
         Object answers = payload.opt("answers");
         boolean card = payload.optBoolean("_wbPlan", false);
         payload.remove("_wbPlan");
         boolean pending = PlanGate.pending(turn.session, id);
+        if (card && !PlanGate.isProtectionReady()) throw new IllegalStateException("WB_PLAN_NOT_READY");
         if (pending != card || (card && !PlanGate.isDecision(answers)))
-            throw new IllegalStateException("计划已变更或未就绪，请停止本轮并重试");
+            throw new IllegalStateException("WB_PLAN_STALE");
     }
 
     static boolean idleUsage(JSONObject params, String session, boolean idle) {

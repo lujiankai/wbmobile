@@ -207,6 +207,20 @@ void main() {
     },
   );
 
+  test('read-only app navigation does not enable the file whitelist', () {
+    expect(
+      PlanDraft.suggestsReadOnly('查询支付宝今天获取了多少会员积分。仅只读查看，不修改任何设置，优先在虚拟屏操作。'),
+      isFalse,
+    );
+    expect(PlanDraft.suggestsReadOnly('查看应用内报表，不修改设置'), isFalse);
+    expect(
+      PlanDraft.suggestsReadOnly('read-only virtual screen, open files'),
+      isFalse,
+    );
+    expect(PlanDraft.suggestsReadOnly('只读查看 /sdcard/Download 目录里的文件'), isTrue);
+    expect(PlanDraft.suggestsReadOnly('read-only files'), isTrue);
+  });
+
   test('invalid budgets and relative paths cannot be silently ignored', () {
     final draft = PlanDraft(readOnly: true)..dir = 'docs';
     expect(draft.limits(), isNull);

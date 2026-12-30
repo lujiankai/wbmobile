@@ -2588,8 +2588,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         final draft = turn.limits ??= PlanDraft();
         draft.adjustment = '';
         draft.adjusting = false;
-        if (PlanDraft.suggestsReadOnly(question.text) ||
-            PlanDraft.suggestsReadOnly(_activeUserText)) {
+        if (PlanDraft.suggestsReadOnly('$_activeUserText\n${question.text}')) {
           draft.readOnly = true;
         }
         turn.proposedPlan = question.text;

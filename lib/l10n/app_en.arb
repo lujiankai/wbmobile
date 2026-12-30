@@ -2128,6 +2128,7 @@
   "accountCheckFailed": "Unable to verify the account. Your draft is saved. Check the network and retry.",
   "planSending": "Sending decision…",
   "planProgress": "View approved plan and recent tools",
+  "planStale": "This plan no longer matches the active request. Stop this turn and resend the task.",
   "planSendFailed": "Could not send your decision. Try again.",
   "planCardTitle": "Confirm plan",
   "planApprove": "Proceed with plan",

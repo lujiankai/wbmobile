@@ -939,6 +939,7 @@
   "accountCheckFailed": "暂时无法核实账号，已保留草稿。请检查网络后重试。",
   "planSending": "正在提交决定…",
   "planProgress": "查看已确认的计划与最近工具",
+  "planStale": "计划与当前请求不匹配。请停止本轮，再重新发送任务。",
   "planSendFailed": "决定未送达，请重试",
   "planCardTitle": "确认计划",
   "planApprove": "按计划执行",

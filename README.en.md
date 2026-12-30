@@ -320,10 +320,11 @@ Open **☰ → Engine → Runtime** to check the active access method, engine st
 
 **2.0.0-alpha85** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha85)
 
-### alpha85 · Plan scope, budgets and pause controls · 188
+### alpha85 · Plan scope, budgets and pause controls · 189
 
 Install over the previous alpha85 or alpha84 without uninstalling.
 
+- Fixed a timing issue that could block both approval and delegation. Viewing information in another app no longer automatically restricts the plan to file tools.
 - Minimize the plan card without losing edits. Stop the turn even if submitting stalls or fails. Chat messages cannot approve a plan.
 - Choose read-only file access, restrict the directory and set limits for tool calls, credits and repeated failures. Configure idle reminders. Credit checks depend on usage reports, so actual costs may exceed the budget.
 - Expand the activity bar to review the plan and tool results. Pause, change direction and approve the remaining work in the same chat. Pausing does not undo completed actions.

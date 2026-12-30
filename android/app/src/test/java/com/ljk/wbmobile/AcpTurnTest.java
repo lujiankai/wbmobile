@@ -7,6 +7,65 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class AcpTurnTest {
+    private static JSONObject planEvent(String session, String id) throws Exception {
+        JSONObject q = new JSONObject().put("header","WB_PLAN").put("question","仅只读查看积分，不修改设置");
+        JSONObject ir = new JSONObject().put("toolName","AskUserQuestion").put("toolCallId",id)
+                .put("interruptionId","ir-"+id).put("toolInput",new JSONObject().put("questions",new JSONArray().put(q)));
+        return new JSONObject().put("method","session/update").put("params",new JSONObject()
+                .put("sessionId",session).put("update",new JSONObject().put("sessionUpdate","session_info_update")
+                .put("_meta",new JSONObject().put("codebuddy.ai/interruptionRequest",ir))));
+    }
+
+    private static JSONObject decision(String sid, String call, String token) throws Exception {
+        return new JSONObject().put("sessionId",sid).put("toolCallId",call).put("decision","allow")
+                .put("_wbPlan",true).put("answers",new JSONObject().put("q_0", token));
+    }
+
+    @Test public void livePlanCanBeAnsweredBeforeHookAndLateHookCannotUndoIt() throws Exception {
+        for (String token : new String[]{PlanGate.TOKEN_APPROVE, PlanGate.TOKEN_DELEGATE}) {
+            PlanGate.resetAll();
+            PlanGate.setProtectionReady(true,"");
+            String sid = "session", call = "call_1";
+            PlanGate.beginTask(sid,"查询积分");
+            WbAcpClient.Turn turn = new WbAcpClient.Turn("token",sid,1);
+            JSONObject event = planEvent(sid,call);
+            assertTrue(turn.accept(event));
+            WbAcpClient.rememberQuestionCall(turn,event);
+            assertNotNull(PlanGate.denyReason(sid,"Bash","early"));
+            JSONObject reply = decision(sid,call,token);
+            WbAcpClient.checkPlanReply(turn,call,reply);
+            assertFalse(reply.has("_wbPlan"));
+            assertNotNull(PlanGate.denyReason(sid,"Bash","beforeAck"));
+            PlanGate.acceptReply(sid,reply,true);
+            WbAcpClient.rememberQuestionCall(turn,event);
+            assertNull(PlanGate.denyReason(sid,"AskUserQuestion",call,true));
+            assertFalse(PlanGate.pending(sid,call));
+            assertNull(PlanGate.denyReason(sid,"Bash","afterAck"));
+            assertThrows(IllegalStateException.class, () ->
+                    WbAcpClient.checkPlanReply(turn,call,decision(sid,call,token)));
+        }
+    }
+
+    @Test public void otherSessionsOrdinaryQuestionsAndPausedTurnsCannotRegisterPlans() throws Exception {
+        PlanGate.resetAll();
+        PlanGate.setProtectionReady(true,"");
+        PlanGate.beginTask("s","任务");
+        WbAcpClient.Turn turn = new WbAcpClient.Turn("token","s",1);
+        WbAcpClient.rememberQuestionCall(turn,planEvent("unrelated","other"));
+        WbAcpClient.rememberQuestionCall(turn,new JSONObject(planEvent("s","plain").toString().replace("WB_PLAN","普通问题")));
+        assertFalse(PlanGate.pending("s","other"));
+        assertFalse(PlanGate.pending("s","plain"));
+        assertNull(PlanGate.denyReason("s","AskUserQuestion","first",true));
+        WbAcpClient.rememberQuestionCall(turn,planEvent("s","first"));
+        WbAcpClient.rememberQuestionCall(turn,planEvent("s","second"));
+        assertTrue(PlanGate.pending("s","first"));
+        assertFalse(PlanGate.pending("s","second"));
+        PlanGate.pause("s");
+        WbAcpClient.rememberQuestionCall(turn,planEvent("s","late"));
+        assertFalse(PlanGate.pending("s","late"));
+        assertNotNull(PlanGate.denyReason("s","Bash"));
+    }
+
     @Test public void gatewayOnlySelectsAnExplicitOnceOption() throws Exception {
         JSONArray options = new JSONArray()
                 .put(new JSONObject().put("optionId", "allow_always"))

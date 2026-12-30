@@ -1190,6 +1190,39 @@ void main() {
     expect(find.byTooltip('发送'), findsOneWidget);
   });
 
+  for (final delegated in [false, true]) {
+    testWidgets('手机查询的计划通过中断通道提交，委托=$delegated', (tester) async {
+      final bridge = _Bridge();
+      await bridge.launch(tester);
+      await _send(tester, '查询支付宝今天获取了多少会员积分');
+      bridge.update('session_info_update', {
+        '_meta': {'codebuddy.ai/interruptionRequest': {
+          'toolName': 'AskUserQuestion', 'toolCallId': 'call_1', 'interruptionId': 'ir-call_1',
+          'toolInput': {'questions': [{
+            'header': 'WB_PLAN', 'question': '仅只读查看，不修改任何设置，优先在虚拟屏操作。',
+            'options': ['按计划执行', '你来决定'],
+          }]},
+        }},
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(find.text(tr.planLimits), findsOneWidget);
+      await tester.tap(find.text(delegated ? tr.planDelegate : tr.planApprove));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+      final sent = bridge.requests('acpCall').singleWhere(
+          (e) => e.arguments['method'] == '_codebuddy.ai/resolveInterruption');
+      expect(jsonDecode(sent.arguments['params']), {
+        'sessionId': 'original', 'toolCallId': 'call_1', 'interruptionId': 'ir-call_1',
+        'decision': 'allow', '_wbPlan':true,
+        'answers': {'q_0': delegated ? 'wb:plan:delegate' : 'wb:plan:approve'},
+      });
+      expect(find.text(tr.planCardTitle), findsNothing);
+      bridge.finish();
+      await tester.pumpAndSettle();
+    });
+  }
+
   testWidgets('收起计划保留调整，恢复后按当前只读范围批准，暂停后须重新确认', (tester) async {
     final bridge = _Bridge();
     await bridge.launch(tester);

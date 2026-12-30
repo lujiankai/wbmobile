@@ -54,6 +54,7 @@ final class PlanGate {
         /** 当前批准绑定的计划版本；-1 表示无有效批准。 */
         int approvedVersion = -1;
         /** 当前任务代待回答的计划提问：callId -> planVersion。 */
+        final Set<String> liveCards = new LinkedHashSet<>();
         final LinkedHashMap<String, Integer> pendingPlans = new LinkedHashMap<>();
         /** 同一工具和目标连续失败的次数，工具发现成功不算实际进展。 */
         int consecutiveFailures = 0;
@@ -182,6 +183,7 @@ final class PlanGate {
         st.lastPrompt = t.length() > 200 ? t.substring(0, 200) : t;
         st.updatedAt = System.currentTimeMillis();
         st.generation++;
+        st.liveCards.clear();
         st.activeCalls.clear();
         st.pendingPlans.clear();
         if (isContinuationExact(t) && st.hold.isEmpty() && !st.readOnly && st.maxTools == 0
@@ -319,6 +321,21 @@ final class PlanGate {
         return decisionToken(answers) != null;
     }
 
+    // AskUserQuestion may interrupt before PreToolUse runs. Bind the actual ACP question
+    // on receipt, never by trusting an answer, a button label or a replay from Flutter.
+    static synchronized void observeCard(String sid, String id, JSONArray questions) {
+        State st = STATES.get(clean(sid));
+        String cid = clean(id);
+        if (st == null || !isMainSession(sid) || !protectionReady || cid.isEmpty()
+                || questions == null || questions.length() != 1 || st.liveCards.contains(cid)
+                || st.phase == Phase.PAUSED || !st.hold.isEmpty()) return;
+        JSONObject q = questions.optJSONObject(0);
+        if (q == null || !HEADER.equals(clean(q.optString("header")))
+                || q.isNull("question") || clean(q.optString("question")).isEmpty()) return;
+        if (!pending(sid, cid) && denyReason(sid, "AskUserQuestion", cid, true) != null) return;
+        st.liveCards.add(cid);
+    }
+
     static synchronized boolean pending(String sid, String id) {
         State st = STATES.get(clean(sid));
         return st != null && st.pendingPlans.containsKey(clean(id));
@@ -412,6 +429,8 @@ final class PlanGate {
         if ("AskUserQuestion".equals(tool)) {
             if (planFlag) {
                 if (!st.hold.isEmpty()) return "已达到预算，请等用户恢复任务。";
+                // A delayed hook for this same question must never reset a decision.
+                if (st.liveCards.contains(clean(callId))) return null;
                 if (!st.pendingPlans.isEmpty()) return "已有待决定的计划，请等待，不要重复提交。";
                 if (!protectionReady) return "计划保护未就绪，已暂停工具调用。请点击重试后再继续。";
                 String cid = clean(callId);
