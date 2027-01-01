@@ -20,6 +20,7 @@
     <string name="stage_stopping">중지 중</string>
     <string name="stage_done">작업 완료</string>
     <string name="stage_failed">작업 미완료</string>
+    <string name="stage_auto_paused">작업 자동 일시 정지 · 보고서 보기</string>
     <string name="stage_stopped">작업 중지됨</string>
     <string name="service_failed">로컬 서비스를 시작할 수 없습니다. 인증 정보 저장소와 포트를 확인하세요.</string>
     <string name="missing_name">name 누락</string>

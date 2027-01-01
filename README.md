@@ -4,7 +4,7 @@
 
 **让 AI 直接在你的安卓手机上干活。** 登录 WorkBuddy 账号，就能让它整理本机文件、运行命令，或在授权后操作 App。任务引擎跑在手机上，无需连接电脑，也不用另填 API Key。
 
-**[下载 APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk)** · Android 8.0+ · arm64-v8a · [快速上手](#quick-start)
+**[下载 APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha86/wb-2.0.0-alpha86-arm64.apk)** · Android 8.0+ · arm64-v8a · [快速上手](#quick-start)
 
 > “把手机下载目录里这周的 PDF 按日期列成表，标出文件名相似的几组。先给我看清单，别移动文件。”
 
@@ -766,6 +766,17 @@ http://127.0.0.1:3846/
 ---
 
 ## 版本记录
+
+**2.0.0-alpha86** · Android 8.0+ · arm64-v8a · [下载 APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha86/wb-2.0.0-alpha86-arm64.apk) · [更新说明](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha86)
+
+### alpha86 · 失败后汇报进度与调整方向 · 193
+
+可直接覆盖安装 alpha85，无需卸载。
+
+- 同类失败达到上限后，暂停后续工具调用，保留当前对话。AI 会先汇报已完成和未完成的工作，再根据错误证据分析卡点并建议下一步。
+- 汇报只使用已有结果，可能消耗积分。你仍可手动停止。若模型没有返回汇报，应用会显示本地记录的工具结果和排查提示。
+- 修复「我来调整」和「调整方向」点击后看不到输入框的问题。提交新方向后会在原会话重新规划，聊天草稿会保留。
+- 计划卡不再根据措辞自动开启「只读文件」。你可以在卡片上明确选择执行范围，原有权限检查仍然生效。
 
 **2.0.0-alpha85** · Android 8.0+ · arm64-v8a · [下载 APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk) · [更新说明](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha85)
 

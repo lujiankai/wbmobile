@@ -125,6 +125,7 @@ public class KeepAlive extends Service {
             case DONE -> R.string.stage_done;
             case FAILED -> R.string.stage_failed;
             case STOPPED -> R.string.stage_stopped;
+            case AUTO_PAUSED -> R.string.stage_auto_paused;
         });
     }
 

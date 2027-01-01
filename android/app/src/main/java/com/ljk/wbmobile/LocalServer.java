@@ -289,7 +289,7 @@ final class LocalServer implements Runnable {
             if ("tool_result".equals(j.optString("event", ""))) {
                 String note = PlanGate.onToolResult(j.optString("session_id", ""),
                         j.optString("tool_name", ""), j.optString("call_id", ""), j.optBoolean("failed", false),
-                        j.optString("category", ""));
+                        j.optString("category", ""), j.optString("diagnostic", ""));
                 if (!note.isEmpty()) WbAcpClient.get().checkBudget(j.optString("session_id", ""));
                 json(out, new org.json.JSONObject().put("allow", true).put("note", note == null ? "" : note).toString());
                 return;

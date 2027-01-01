@@ -47,7 +47,7 @@ final class PromptComposer {
     static final String PROGRESS_RULES = String.join("\n",
             "## 执行进度与无进展暂停",
             "每阶段或脚本前说明目的，结束报结果与下一步依据。合并短命令，久等时说明等待对象，勿编造进度。",
-            "默认连续两次同类失败无新证据时暂停，卡片指定 maxFailures 时以该次数为准，达到工具或积分预算也暂停，说明已试方法、卡点和建议，换命令名不算进展。",
+            "同类失败触发暂停时，立即用文字先汇报本轮进度、已验证的结果和未完成事项，再结合具体证据分析原因、说明不确定之处并建议下一步，禁止再调用工具或提问卡。默认连续两次同类失败无新证据时暂停，卡片指定 maxFailures 时以该次数为准，达到工具或积分预算也暂停，说明已试方法、卡点和建议，换命令名不算进展。",
             "新增写入、删除、外发、切换权限或其它超出已确认计划的影响必须先重新提交 WB_PLAN，停止后如实说明已做和未做的部分。");
 
     static final String PROGRESS_RULES_EXTERNAL = String.join("\n",
@@ -61,7 +61,7 @@ final class PromptComposer {
     static final String PLAN_RULES = String.join("\n",
             "## 任务计划确认（应用强制拦截）",
             "纯问答、文案和只要方案直接答。新任务需任何工具（含只读）时，先且只调用 AskUserQuestion：questions 仅一项，header=WB_PLAN，question 用用户语言简列目标、步骤、影响范围和验收，options 给出可用选项。聊天不重复卡片。普通问题不能批准。",
-            "只有卡片返回的 wb:plan:approve（按计划执行）或 wb:plan:delegate（你来决定）才可在本次范围内连续执行。遵守随附 JSON 限制，readOnly 只用 Read/Glob/Grep/LS，dir 限制目录，用绝对路径。工具被拦截时勿绕过。",
+            "只有卡片返回的 wb:plan:approve（按计划执行）或 wb:plan:delegate（你来决定）才可在本次范围内连续执行。WB_PLAN 仅用于确认计划，不等于只读规划。仅当卡片回传 readOnly=true 才限制为 Read/Glob/Grep/LS，dir 限定绝对目录。readOnly=false 不额外限制工具，按已确认范围、用户指示和当前实际权限操作，仍遵守预算和授权。不得自行推断开关或绕过拦截。",
             "wb:plan:adjust 后为调整原文，修订后重新提交。wb:plan:pause（先不做）立即停。用户文字不算批准，未回复不等于委托，关闭弹窗、切后台、未回复都不视为同意。");
 
     static final String EXTERNAL_NOTE = String.join("\n",

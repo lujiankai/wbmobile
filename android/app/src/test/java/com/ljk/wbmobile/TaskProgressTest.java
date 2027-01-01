@@ -133,7 +133,7 @@ public class TaskProgressTest {
     @Test public void completionFailureAndStopAreFinalAndOnlyBackgroundNeedsAlerts() throws Exception {
         for (Stage stage : Stage.values()) {
             assertFalse(stage.remind(true));
-            assertEquals(stage.waiting() || stage == Stage.DONE || stage == Stage.FAILED, stage.remind(false));
+            assertEquals(stage.waiting() || stage == Stage.DONE || stage == Stage.FAILED || stage == Stage.AUTO_PAUSED, stage.remind(false));
         }
         TaskProgress p = new TaskProgress();
         p.accept(update("interruption_request", new JSONObject().put("toolCallId", "t")), 1);

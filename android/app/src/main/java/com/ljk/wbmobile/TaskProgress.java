@@ -13,12 +13,12 @@ import java.util.UUID;
 /** 仅跟踪通过会话校验的当前轮次。给系统的快照不含正文、工具名称、路径或会话号。 */
 final class TaskProgress {
     enum Stage {
-        STARTING, THINKING, REPLYING, TOOL, PERMISSION, QUESTION, STOPPING, DONE, FAILED, STOPPED;
+        STARTING, THINKING, REPLYING, TOOL, PERMISSION, QUESTION, STOPPING, DONE, FAILED, AUTO_PAUSED, STOPPED;
 
         boolean waiting() { return this == PERMISSION || this == QUESTION; }
-        boolean terminal() { return this == DONE || this == FAILED || this == STOPPED; }
+        boolean terminal() { return this == DONE || this == FAILED || this == AUTO_PAUSED || this == STOPPED; }
         boolean remind(boolean chatVisible) {
-            return !chatVisible && (waiting() || this == DONE || this == FAILED);
+            return !chatVisible && (waiting() || this == DONE || this == FAILED || this == AUTO_PAUSED);
         }
     }
 

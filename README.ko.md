@@ -4,7 +4,7 @@
 
 **스마트폰에서 하던 일을 AI에게 맡겨 보세요.** WorkBuddy 계정으로 로그인하면 기기의 파일을 정리하고 명령을 실행하거나 권한을 허용한 범위에서 앱을 조작할 수 있습니다. 작업 엔진이 스마트폰에서 실행되므로 PC 연결이나 별도의 API 키가 필요 없습니다.
 
-**[APK 다운로드](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk)** · Android 8.0+ · arm64-v8a · [빠른 시작](#quick-start)
+**[APK 다운로드](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha86/wb-2.0.0-alpha86-arm64.apk)** · Android 8.0+ · arm64-v8a · [빠른 시작](#quick-start)
 
 > 이렇게 요청해 보세요. “다운로드 폴더에서 이번 주 PDF를 날짜순으로 정리해서 표로 보여 줘. 이름이 비슷한 파일끼리 표시하고 파일은 아직 옮기지 마.”
 
@@ -317,6 +317,17 @@ Android 알림을 허용하면 알림창에서 현재 단계, 경과 시간, 도
 ---
 
 ## 버전 기록
+
+**2.0.0-alpha86** · Android 8.0+ · arm64-v8a · [APK 다운로드](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha86/wb-2.0.0-alpha86-arm64.apk) · [릴리스 노트](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha86)
+
+### alpha86 · 실패 시 진행 상황 보고 및 방향 변경 · 193
+
+alpha85를 삭제하지 않고 업데이트할 수 있습니다.
+
+- 같은 유형의 실패가 한도에 도달하면 추가 도구 호출을 멈춥니다. AI는 같은 응답에서 완료한 작업과 남은 작업을 먼저 보고한 뒤 오류를 근거로 원인을 분석하고 다음 단계를 제안합니다.
+- 기존 결과만 사용하며 보고서를 작성할 때 포인트가 소모될 수 있습니다. 도중에 직접 중지할 수도 있습니다. 보고서가 오지 않으면 기기에 기록된 실행 결과와 문제 해결 팁을 보여 줍니다.
+- 계획 수정 또는 방향 변경을 누르면 입력란이 열립니다. 새 방향을 제출하면 채팅 초안을 유지한 채 같은 대화에서 계획을 다시 세웁니다.
+- 계획 문구에 따라 파일 읽기 전용 모드가 자동으로 켜지는 문제를 수정했습니다. 카드에서 실행 범위를 선택할 수 있으며 기존 권한 검사는 그대로 적용됩니다.
 
 **2.0.0-alpha85** · Android 8.0+ · arm64-v8a · [APK 다운로드](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk) · [릴리스 노트](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha85)
 

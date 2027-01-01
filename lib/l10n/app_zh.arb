@@ -911,6 +911,8 @@
   "updateSkip": "跳过这个版本",
   "updateLater": "稍后",
   "planLimits": "执行范围与预算",
+  "planNormalScope": "关闭时可按计划调用已获授权的工具。",
+  "planEngineOnly": "引擎处于「只读规划」。如需执行，请先停止本轮，再从聊天底部的权限菜单切换模式。",
   "planReadOnly": "只读文件",
   "planReadHint": "仅放行 Read、Glob、Grep、LS，禁用脚本、写入与手机操作。",
   "planDir": "限定目录（可选，绝对路径）",
@@ -923,10 +925,58 @@
   "planWaiting": "等待你决定，点此查看计划",
   "planStopNow": "停止本轮",
   "planPauseRun": "暂停",
+  "planAnalyzing": "工具已暂停，正在汇报进度",
+  "planAnalysisNotice": "根据已有结果汇报进度并分析卡点，可能消耗积分。",
+  "planAnalysisEmpty": "未收到完整的 AI 分析。下方是设备记录。",
+  "planDirectionPrompt": "根据以下新要求调整刚才的任务。先核实已完成的部分，不重复已生效的操作。先给出修订后的计划，等我确认后再使用工具。",
+  "planDirectionHint": "例如，先保留现有改动，换一种方法验证失败原因",
+  "planDirectionSend": "提交并重新规划",
+  "planDirectionInfo": "在原会话里重新规划。不会发送聊天框里的草稿或附件。",
+  "planDirectionSaved": "调整内容已保留，请恢复连接后重试。",
   "planChange": "调整方向",
   "planResume": "重新确认后继续",
   "planResumeText": "继续刚才未完成的任务。先核实已完成的部分，不重复已生效的操作，重新提交剩余计划。",
   "planChangeHint": "任务已暂停。输入新的要求，发送后重新确认计划。",
+  "pauseReport": "自动暂停报告",
+  "pauseBreakdown": "工具调用成功 {done} 次，失败 {failed} 次，结果未确认 {pending} 次。",
+  "@pauseBreakdown": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "failed": {
+        "type": "String"
+      },
+      "pending": {
+        "type": "String"
+      }
+    }
+  },
+  "pauseRepeated": "{tool} 连续出现 {count} 次同类失败，达到本轮上限。",
+  "@pauseRepeated": {
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      },
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "pausePermission": "访问被拒绝。检查目标路径和当前授权，再决定是否重试。",
+  "pauseMissing": "找不到文件或命令。先核对路径和工具是否已安装。",
+  "pauseSpace": "存储空间不足。请先检查可用空间。",
+  "pauseTimeout": "操作超时。先确认上一次操作是否仍在运行，避免重复执行。",
+  "pauseNetwork": "连接失败。检查网络和目标服务是否可用。",
+  "pauseMemory": "运行内存不足。建议减少并行任务后再试。",
+  "pauseDependency": "依赖解析失败。先检查依赖版本和下载源。",
+  "pauseCompile": "编译失败。建议先定位第一条编译错误，再重新构建。",
+  "pauseBuild": "构建失败。建议先查失败的构建步骤和首条错误。",
+  "pauseUnknown": "没有可识别的错误详情。建议先分析已有结果，暂不重复执行。",
+  "pauseDraft": "起草排查请求",
+  "pauseRequest": "请先根据上一轮的工具结果，汇报已完成的工作、失败步骤、错误依据和未完成项。给出下一步建议，信息不足就说明缺什么。先不要运行工具、重试或修改文件。",
+  "pauseKept": "已完成的操作不会撤销。",
+  "pauseUnconfirmed": "已拦截后续工具，尚未确认引擎停止。",
   "planHeldTools": "工具次数已达上限",
   "planHeldCredits": "已回报的用量达到积分预算",
   "planHeldFailures": "同类失败已达上限",

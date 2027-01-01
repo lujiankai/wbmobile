@@ -2100,6 +2100,8 @@
   "updateSkip": "Skip this version",
   "updateLater": "Later",
   "planLimits": "Scope and limits",
+  "planNormalScope": "When off, the plan can use permitted tools.",
+  "planEngineOnly": "The engine is in plan-only mode. To execute, stop this turn and change the permission mode below the chat.",
   "planReadOnly": "Read files only",
   "planReadHint": "Allow Read, Glob, Grep and LS only. No scripts, writes or phone control.",
   "planDir": "Folder (optional, absolute path)",
@@ -2112,10 +2114,58 @@
   "planWaiting": "Review pending plan",
   "planStopNow": "Stop run",
   "planPauseRun": "Pause",
+  "planAnalyzing": "Tools paused. Preparing a progress report.",
+  "planAnalysisNotice": "Reviewing progress and blockers using existing results. Credits may apply.",
+  "planAnalysisEmpty": "No complete AI analysis was received. Device records follow.",
+  "planDirectionPrompt": "Revise the previous task using these instructions. Check what is already done, avoid repeating actions and submit a revised plan for my approval before using tools.",
+  "planDirectionHint": "For example, keep the current changes and verify the cause another way",
+  "planDirectionSend": "Send and replan",
+  "planDirectionInfo": "Replan in this chat. Your message draft and attachments stay separate.",
+  "planDirectionSaved": "Changes saved. Reconnect and try again.",
   "planChange": "Redirect",
   "planResume": "Review and resume",
   "planResumeText": "Resume the unfinished task. Verify completed work, avoid repeating actions, and submit a new plan for the remainder.",
   "planChangeHint": "Paused. Send revised instructions to review a new plan.",
+  "pauseReport": "Automatic pause report",
+  "@pauseBreakdown": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "failed": {
+        "type": "String"
+      },
+      "pending": {
+        "type": "String"
+      }
+    }
+  },
+  "pauseBreakdown": "Tool calls succeeded {done} times, failed {failed} times and had {pending} unconfirmed results.",
+  "@pauseRepeated": {
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      },
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "pauseRepeated": "{tool} reached the limit after {count} consecutive failures of the same type.",
+  "pausePermission": "Access denied. Check the target and permissions before retrying.",
+  "pauseMissing": "File or command not found. Check the path and installed tools.",
+  "pauseSpace": "Storage is full. Check available space.",
+  "pauseTimeout": "The operation timed out. Check whether it is still running before retrying.",
+  "pauseNetwork": "Connection failed. Check the network and target service.",
+  "pauseMemory": "Out of memory. Try running fewer tasks in parallel.",
+  "pauseDependency": "Dependency resolution failed. Check versions and repositories.",
+  "pauseCompile": "Compilation failed. Identify the first compiler error before rebuilding.",
+  "pauseBuild": "Build failed. Check the failed step and its first error.",
+  "pauseUnknown": "No recognizable error details. Review the existing results before retrying.",
+  "pauseDraft": "Draft a diagnosis request",
+  "pauseRequest": "Use the previous tool results to report completed work, the failed step, evidence, and remaining work. Suggest a next step and identify any missing evidence. Do not run tools, retry or edit files yet.",
+  "pauseKept": "Completed actions have not been undone.",
+  "pauseUnconfirmed": "Further tool calls are blocked. Engine stop is unconfirmed.",
   "planHeldTools": "Tool call limit reached",
   "planHeldCredits": "Reported credit limit reached",
   "planHeldFailures": "Similar failure limit reached",

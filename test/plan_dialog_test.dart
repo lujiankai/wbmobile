@@ -63,8 +63,8 @@ void main() {
       ),
     );
     for (final entry in {
-      tr.planApprove: 'wb:plan:approve',
-      tr.planDelegate: 'wb:plan:delegate',
+      tr.planApprove: 'wb:plan:approve\n{"readOnly":false}',
+      tr.planDelegate: 'wb:plan:delegate\n{"readOnly":false}',
       tr.planPause: 'wb:plan:pause',
     }.entries) {
       sent = null;
@@ -77,6 +77,42 @@ void main() {
       expect(find.byType(PlanDialog), findsNothing);
     }
   });
+
+  testWidgets(
+    'long plan switches directly to a focused editor even before the keyboard opens',
+    (tester) async {
+      tester.view.devicePixelRatio = 3.5;
+      tester.view.physicalSize = const Size(1272, 2772);
+      addTearDown(tester.view.reset);
+      final q = AskQuestion(
+        id: 'q',
+        header: 'WB_PLAN',
+        text: '只读查看日志文件，检查目录和路径，不修改原文。' * 60,
+        options: const [],
+        multiple: false,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PlanDialog(question: q, send: (_) async {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(tr.planAdjust));
+      await tester.pumpAndSettle();
+      expect(find.text(q.text), findsNothing);
+      final input = find.byType(TextField);
+      expect(input.hitTestable(), findsOneWidget);
+      expect(tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
+      await tester.enterText(input, '只检查第一项');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 1180);
+      await tester.pumpAndSettle();
+      expect(find.text('只检查第一项'), findsOneWidget);
+      expect(find.text(tr.planSubmitAdjust).hitTestable(), findsOneWidget);
+      expect(find.text(tr.planApprove), findsNothing);
+    },
+  );
 
   testWidgets('adjust expands input and sends raw text after fixed token', (
     tester,
@@ -207,18 +243,58 @@ void main() {
     },
   );
 
-  test('read-only app navigation does not enable the file whitelist', () {
-    expect(
-      PlanDraft.suggestsReadOnly('查询支付宝今天获取了多少会员积分。仅只读查看，不修改任何设置，优先在虚拟屏操作。'),
-      isFalse,
-    );
-    expect(PlanDraft.suggestsReadOnly('查看应用内报表，不修改设置'), isFalse);
-    expect(
-      PlanDraft.suggestsReadOnly('read-only virtual screen, open files'),
-      isFalse,
-    );
-    expect(PlanDraft.suggestsReadOnly('只读查看 /sdcard/Download 目录里的文件'), isTrue);
-    expect(PlanDraft.suggestsReadOnly('read-only files'), isTrue);
+  testWidgets(
+    'plan text never turns on file restrictions and toggling off drops the directory',
+    (tester) async {
+      final draft = PlanDraft()..dir = '/sdcard/docs';
+      Map<String, dynamic>? sent;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PlanDialog(
+              enginePlanOnly: true,
+              draft: draft,
+              question: const AskQuestion(
+                id: 'q',
+                header: 'WB_PLAN',
+                text: '先只读检查日志目录和文件，后续生成报告，不修改原文件。readOnly=true',
+                options: [],
+                multiple: false,
+              ),
+              send: (a) async {
+                sent = a;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(tr.planEngineOnly), findsOneWidget);
+      expect(find.text(tr.planNormalScope), findsOneWidget);
+      final toggle = find.byKey(const ValueKey('plan-file-only'));
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(draft.limits(), {'readOnly': true, 'dir': '/sdcard/docs'});
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(tr.planDelegate));
+      await tester.pumpAndSettle();
+      expect(sent, {'q': 'wb:plan:delegate\n{"readOnly":false}'});
+    },
+  );
+
+  test('only deliberate resume carries a copy of explicit restrictions', () {
+    final draft = PlanDraft(readOnly: true)
+      ..dir = '/docs'
+      ..calls = '6'
+      ..adjustment = 'change';
+    final next = draft.forResume();
+    expect(next.limits(), draft.limits());
+    expect(next.adjustment, isEmpty);
+    next.readOnly = false;
+    expect(next.limits(), {'readOnly': false, 'maxTools': 6});
+    expect(draft.readOnly, isTrue);
+    expect(PlanDraft().limits(), {'readOnly': false});
   });
 
   test('invalid budgets and relative paths cannot be silently ignored', () {

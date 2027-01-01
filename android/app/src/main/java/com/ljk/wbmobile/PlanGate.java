@@ -60,6 +60,8 @@ final class PlanGate {
         int consecutiveFailures = 0;
         final LinkedHashMap<String, String> activeCalls = new LinkedHashMap<>();
         String lastFailure = "", hold = "", directory = "";
+        String cause = "", diagnostic = "", failedTool = "", failedCall = "";
+        int completed, failed;
         boolean readOnly;
         int maxTools, usedTools, maxFailures = 2;
         double maxCredits, usedCredits;
@@ -73,6 +75,8 @@ final class PlanGate {
             maxFailures = 2;
             maxCredits = usedCredits = 0;
             hold = lastFailure = "";
+            cause = diagnostic = failedTool = failedCall = "";
+            completed = failed = 0;
             consecutiveFailures = 0;
         }
     }
@@ -352,17 +356,59 @@ final class PlanGate {
         } catch (Exception e) { return false; }
     }
 
+    // Sent back through PostToolUse / PostToolUseFailure in the same turn.
+    static final String ANALYZE_FAILURE =
+            "已达到同类失败上限，应用已暂停全部工具。现在优先用文字向用户汇报当前进度，不得调用工具、脚本、提问卡或重试。"
+            + "结合用户原始目标、已批准计划和本轮实际工具结果，用用户的语言简短回答："
+            + "1. 已完成且验证了什么，哪些改动已生效或尚未验证；2. 还未完成什么，停在哪一步，对目标有何影响；"
+            + "3. 结合具体错误证据和各次尝试的异同分析卡点，区分已证实的原因和推测；"
+            + "4. 推荐一个与刚才不同的下一步，说明理由、需要用户决定或提供什么，必要时建议修改范围。"
+            + "缺少证据就说明无法确定和最小验证方法，不得编造。不要复述敏感信息或长日志。答完结束，等待用户决定。";
+
+    static synchronized boolean canAnalyze(String sid) {
+        State st = STATES.get(clean(sid));
+        return st != null && "failures".equals(st.hold)
+                && (st.maxCredits <= 0 || st.usedCredits < st.maxCredits);
+    }
+
     private static String limit(State st, String reason) {
         st.hold = reason;
         st.phase = Phase.ADJUST;
         st.approvedVersion = -1;
-        st.guidance = "应用已暂停后续工具，请报告卡点和建议（修改范围 / 换方法 / 停止），等待用户决定。";
+        st.guidance = "failures".equals(reason) ? ANALYZE_FAILURE
+                : "应用已暂停后续工具，请报告卡点和建议（修改范围 / 换方法 / 停止），等待用户决定。";
         return st.guidance;
     }
 
     static synchronized String hold(String sid) {
         State st = STATES.get(clean(sid));
         return st == null ? "" : st.hold;
+    }
+
+    // This snapshot survives cancellation. Never include the failure grouping key (it contains a path).
+    static synchronized JSONObject pauseReport(String sid) {
+        State st = STATES.get(clean(sid));
+        if (st == null || st.hold.isEmpty()) return null;
+        Map<String,Object> out = new LinkedHashMap<>();
+        out.put("reason", st.hold);
+        out.put("done", st.completed);
+        out.put("failed", st.failed);
+        out.put("pending", Math.max(0, st.usedTools - st.completed - st.failed));
+        if ("failures".equals(st.hold)) {
+            out.put("tool", st.failedTool);
+            out.put("call", st.failedCall);
+            out.put("cause", st.cause);
+            out.put("diagnostic", st.diagnostic);
+            out.put("count", st.consecutiveFailures);
+            out.put("limit", st.maxFailures);
+        } else if ("tools".equals(st.hold)) {
+            out.put("count", st.usedTools);
+            out.put("limit", st.maxTools);
+        } else if ("credits".equals(st.hold)) {
+            out.put("count", st.usedCredits);
+            out.put("limit", st.maxCredits);
+        }
+        return new JSONObject(out);
     }
 
     static synchronized void usage(String sid, Object raw) {
@@ -424,6 +470,7 @@ final class PlanGate {
         if (EXTERNAL_SESSIONS.contains(sid)) return null;
         if (st == null) return "计划保护状态丢失，已暂停工具调用。请重新发送当前任务或点击重试。";
 
+        if ("failures".equals(st.hold)) return ANALYZE_FAILURE;
         if (st.phase == Phase.PAUSED && "AskUserQuestion".equals(tool))
             return "用户已暂停，停止派发工具和重复询问。请如实说明已完成的部分并等待新消息。";
         if ("AskUserQuestion".equals(tool)) {
@@ -521,10 +568,26 @@ final class PlanGate {
     }
 
     static synchronized String onToolResult(String sessionId, String toolName, String callId, boolean failed, String category) {
+        return onToolResult(sessionId, toolName, callId, failed, category, "");
+    }
+
+    static synchronized String onToolResult(String sessionId, String toolName, String callId,
+                                            boolean failed, String category, String diagnostic) {
         State st = STATES.get(clean(sessionId));
-        if (st == null) return "";
+        if (st == null || !st.hold.isEmpty()) return "";
         String key = st.activeCalls.remove(clean(callId));
         if (key == null) return "";
+        if (failed) {
+            st.failed++;
+            String label = key.substring(0, key.indexOf('|'));
+            st.failedTool = label.matches("[a-zA-Z0-9_.:-]{1,96}") ? label : "";
+            st.failedCall = clean(callId).matches("[a-zA-Z0-9_.:-]{1,160}") ? clean(callId) : "";
+            if (!Arrays.asList("permission","missing","space","network","memory","timeout","dependency",
+                    "compile","build","other").contains(category)) category = "other";
+            st.cause = category;
+            st.diagnostic = clean(diagnostic).matches("EACCES|EPERM|ENOENT|ENOSPC|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|(?:TS|CS)[0-9]{3,6}|exit -?[0-9]{1,5}")
+                    ? diagnostic : "";
+        } else st.completed++;
         if (key.startsWith("PowerShell|")) key = "Bash|";
         return recordResult(st, key + "|" + category, failed);
     }

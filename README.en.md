@@ -4,7 +4,7 @@
 
 **Give your AI assistant a task on the phone itself.** Sign in with WorkBuddy to organize files, run commands and control Android apps with your permission. The agent runs on your phone, with no paired computer or separate API key required.
 
-**[Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk)** · Android 8.0+ · arm64-v8a · [Quick start](#quick-start)
+**[Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha86/wb-2.0.0-alpha86-arm64.apk)** · Android 8.0+ · arm64-v8a · [Quick start](#quick-start)
 
 > Try asking “List this week’s PDFs in my Downloads folder by date. Flag groups with similar filenames. Show me the list before moving anything.”
 
@@ -317,6 +317,17 @@ Open **☰ → Engine → Runtime** to check the active access method, engine st
 ---
 
 ## Release history
+
+**2.0.0-alpha86** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha86/wb-2.0.0-alpha86-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha86)
+
+### alpha86 · Progress reports and plan changes · 193
+
+Install directly over alpha85 without uninstalling.
+
+- When repeated failures reach the limit, new tool calls stop. The AI stays in the same turn to report completed and pending work, explain the blocker using available evidence and suggest a next step.
+- The report uses existing results and may consume credits. You can still stop it. If the model sends no report, the app shows recorded tool results and troubleshooting tips.
+- Editing the plan or changing direction now opens a visible editor. Submit a new direction to replan in the same conversation without losing your chat draft.
+- The plan card no longer infers read-only file access from wording. Choose the scope on the card. Existing permission checks still apply.
 
 **2.0.0-alpha85** · Android 8.0+ · arm64-v8a · [Download APK](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk) · [Release notes](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha85)
 

@@ -1215,7 +1215,7 @@ void main() {
       expect(jsonDecode(sent.arguments['params']), {
         'sessionId': 'original', 'toolCallId': 'call_1', 'interruptionId': 'ir-call_1',
         'decision': 'allow', '_wbPlan':true,
-        'answers': {'q_0': delegated ? 'wb:plan:delegate' : 'wb:plan:approve'},
+        'answers': {'q_0': 'wb:plan:${delegated ? 'delegate' : 'approve'}\n{"readOnly":false}' },
       });
       expect(find.text(tr.planCardTitle), findsNothing);
       bridge.finish();
@@ -1243,6 +1243,10 @@ void main() {
       await tester.pump();
     }
     await frame();
+    expect(find.text(tr.planNormalScope), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('plan-file-only')));
+    await frame();
+    expect(find.text(tr.planReadHint), findsOneWidget);
     await tester.tap(find.text(tr.planAdjust));
     await frame();
     await tester.enterText(find.byType(TextField).last, '只看本周');
@@ -1273,6 +1277,89 @@ void main() {
     expect(bridge.session, 'original');
     bridge.emit({'id': 2, 'result': {'stopReason': 'end_turn'}});
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('失败后同一轮接收分析，调整方向弹出独立编辑器并且只提交一次', (tester) async {
+    final bridge = _Bridge();
+    await bridge.launch(tester);
+    await _send(tester, '打包应用');
+    await tester.enterText(find.byType(TextField), '我的聊天草稿');
+    await tester.pump();
+    bridge.update('agent_message_chunk', {'content':{'type':'text','text':'正在尝试编译'}});
+    bridge.emit({'method':'wb/planStatus','wbAnalyzing':true,'params':{
+      'reason':'failures','count':2,'limit':2,'cause':'compile','tool':'Bash','call':'c2',
+    }});
+    await tester.pump();
+    expect(find.text(tr.planAnalysisNotice), findsOneWidget);
+    bridge.update('agent_message_chunk', {'content':{'type':'text','text':'两个构建都缺少同一依赖，下一步先检查版本。'}});
+    bridge.finish();
+    await tester.pumpAndSettle();
+    expect(find.text(tr.planAnalysisNotice), findsNothing);
+    expect(find.text(tr.pauseDraft), findsNothing);
+    expect(find.text(tr.pauseReport), findsOneWidget);
+    expect(find.textContaining('两个构建都缺少同一依赖',findRichText:true),findsWidgets);
+    expect(bridge.requests('acpCancel'),isEmpty);
+    expect(bridge.requests('acpPrompt'),hasLength(1));
+    final edit = find.byKey(const ValueKey('plan-direction-input'));
+    await _tap(tester,find.text(tr.planChange));
+    expect(edit.hitTestable(),findsOneWidget);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,tr.planDirectionSend)).onPressed,isNull);
+    await tester.enterText(edit,'改为检查离线依赖');
+    await tester.pump();
+    await _tap(tester, find.text(tr.cancel));
+    expect(bridge.requests('acpPrompt'),hasLength(1));
+    expect(_input(tester),'我的聊天草稿');
+    await _tap(tester, find.text(tr.planChange));
+    expect(find.text('改为检查离线依赖'), findsOneWidget);
+    await tester.tap(find.text(tr.planDirectionSend));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds:500));
+    expect(bridge.requests('acpPrompt'),hasLength(2));
+    final request=bridge.requests('acpPrompt').last.arguments;
+    expect(request['text'],'${tr.planDirectionPrompt}\n\n改为检查离线依赖');
+    expect(request['sessionId'],'original');
+    expect(_input(tester),'我的聊天草稿');
+    bridge.finish();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('连续失败即使模型没有正文也显示本地汇报，起草排查不自动发送', (tester) async {
+    final bridge = _Bridge();
+    await bridge.launch(tester);
+    await _send(tester, '构建应用');
+    bridge.update('tool_call', {'toolCallId':'c2','title':'Bash','status':'in_progress'});
+    bridge.emit({'method':'wb/planStatus','params':{
+      'reason':'failures','count':2,'limit':2,'cause':'compile','tool':'Bash','call':'c2',
+      'diagnostic':'TS2304','done':3,'failed':2,'pending':1,
+    }});
+    await tester.pump();
+    bridge.emit({'id':1,'result':{'stopReason':'cancelled'}});
+    await tester.pumpAndSettle();
+    expect(find.text(tr.pauseReport), findsOneWidget);
+    expect(find.text(tr.pauseRepeated('Bash','2')), findsOneWidget);
+    expect(find.textContaining('TS2304'), findsOneWidget);
+    expect(find.text(tr.pauseBreakdown('3','2','1')), findsOneWidget);
+    expect(find.text(tr.noResponse), findsNothing);
+    await _tap(tester, find.text(tr.timeline));
+    expect(find.text(tr.pauseReport), findsOneWidget);
+    await _tap(tester, find.text(tr.chat));
+    await _tap(tester,find.text(tr.pauseDraft));
+    expect(_input(tester),contains(tr.pauseRequest));
+    expect(bridge.requests('acpPrompt'),hasLength(1));
+  });
+
+  testWidgets('终态回执补回暂停报告，停止未确认时不鼓励直接恢复', (tester) async {
+    final bridge = _Bridge();
+    await bridge.launch(tester);
+    await _send(tester, '构建应用');
+    bridge.emit({'error':{'message':'无法确认引擎已停止'},'wbPlanStop':{
+       'reason':'failures','count':3,'limit':3,'cause':'missing','tool':'Read','call':'c3',
+    }});
+    await tester.pumpAndSettle();
+    expect(find.text(tr.pauseRepeated('Read','3')), findsOneWidget);
+    expect(find.text(tr.pauseMissing),findsOneWidget);
+    expect(find.text(tr.pauseUnconfirmed),findsOneWidget);
+    expect(find.text(tr.planResume), findsNothing);
   });
 
   testWidgets('预算通知保留暂停原因，空闲只提醒', (tester) async {

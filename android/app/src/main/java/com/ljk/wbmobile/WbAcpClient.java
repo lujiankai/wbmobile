@@ -88,6 +88,52 @@ public final class WbAcpClient {
         final java.util.concurrent.CompletableFuture<Void> cancellation = new java.util.concurrent.CompletableFuture<>();
         boolean finished;
         boolean budgetStopping;
+        JSONObject pauseReport;
+        final java.util.Set<String> refusedRequests = new java.util.HashSet<>();
+
+        boolean analyzing() {
+            return !budgetStopping && pauseReport != null && "failures".equals(pauseReport.optString("reason"));
+        }
+
+        boolean needsApproval(JSONObject message) {
+            String method = message.optString("method");
+            if ("session/request_permission".equals(method) || "_codebuddy.ai/question".equals(method)) return true;
+            JSONObject params = message.optJSONObject("params");
+            JSONObject u = params == null ? null : params.optJSONObject("update");
+            if (u == null) return false;
+            JSONObject meta = u.optJSONObject("_meta");
+            return "interruption_request".equals(u.optString("sessionUpdate"))
+                    || (meta != null && meta.optJSONObject("codebuddy.ai/interruptionRequest") != null);
+        }
+
+        // Return only the denial payload. ACP requests use a reply, interruptions use a separate RPC.
+        JSONObject refusal(JSONObject message) throws org.json.JSONException {
+            if (finished || !analyzing() || !forSession(message, session)) return null;
+            String method = message.optString("method");
+            if ("session/request_permission".equals(method) || "_codebuddy.ai/question".equals(method)) {
+                if (message.isNull("id") || !refusedRequests.add("request:" + message.opt("id"))) return null;
+                JSONObject denied = new JSONObject().put("outcome", "cancelled");
+                return "session/request_permission".equals(method) ? new JSONObject().put("outcome", denied) : denied;
+            }
+            JSONObject params = message.optJSONObject("params");
+            JSONObject u = params == null ? null : params.optJSONObject("update");
+            if (u == null) return null;
+            JSONObject meta = u.optJSONObject("_meta");
+            JSONObject ir = "interruption_request".equals(u.optString("sessionUpdate")) ? u
+                    : meta == null ? null : meta.optJSONObject("codebuddy.ai/interruptionRequest");
+            if (ir == null) return null;
+            String iid = ir.optString("interruptionId", "");
+            String call = ir.optString("toolCallId", iid);
+            if (call.isEmpty() || !refusedRequests.add("interrupt:" + call + ":" + iid)) return null;
+            return new JSONObject().put("sessionId", session).put("toolCallId", call)
+                    .put("interruptionId", iid).put("decision", "deny");
+        }
+
+        String withReport(String raw) {
+            if (pauseReport == null) return raw;
+            try { return new JSONObject(raw).put("wbPlanStop", pauseReport).toString(); }
+            catch (org.json.JSONException invalid) { return raw; }
+        }
         String memoryOwner;
         MemoryToolTurn memoryTools;
         String memoryReminder;
@@ -128,8 +174,9 @@ public final class WbAcpClient {
         }
 
         String stopEvent(boolean confirmed) {
-            if (!confirmed) return "{\"error\":{\"message\":\"无法确认引擎已停止，请检查执行结果\"}}";
-            return "{\"jsonrpc\":\"2.0\",\"id\":" + requestId + ",\"result\":{\"stopReason\":\"cancelled\"}}";
+            String report = pauseReport == null ? "" : "\"wbPlanStop\":" + pauseReport + ",";
+            if (!confirmed) return "{" + report + "\"error\":{\"message\":\"无法确认引擎已停止，请检查执行结果\"}}";
+            return "{" + report + "\"jsonrpc\":\"2.0\",\"id\":" + requestId + ",\"result\":{\"stopReason\":\"cancelled\"}}";
         }
     }
 
@@ -278,7 +325,7 @@ public final class WbAcpClient {
     // 调用点均持有客户端锁。只在状态变化时投递不可变快照，通知 I/O 留在主线程。
     private void publish(Turn turn) {
         TaskProgress.Snapshot state = new TaskProgress.Snapshot(turn.progress);
-        if (state.stage == TaskProgress.Stage.STOPPED) {
+        if (state.stage == TaskProgress.Stage.STOPPED || state.stage == TaskProgress.Stage.AUTO_PAUSED) {
             stoppedReplies.record(turn.session, turn.progress.replyKey());
         }
         main.post(() -> KeepAlive.onProgress(state));
@@ -321,13 +368,19 @@ public final class WbAcpClient {
     }
 
     private void emitAccepted(Turn turn, JSONObject message, String raw) {
+        if (turn.analyzing() && !turn.finished && turn.needsApproval(message)) {
+            refuseDuringReport(turn, message);
+            return;
+        }
         rememberQuestionCall(turn, message);
         if (turn.memoryTools != null && MemoryMcp.SYSTEM.equals(turn.memoryReminder)
                 && message.has("result") && message.isNull("error") && stopping != turn) {
             memoryAnnouncedGen = turn.memoryTools.gen;
         }
-        if (turn.progress.accept(message, seq + 1)) publish(turn);
-        emit(raw, turn.token);
+        if (turn.finished && turn.analyzing() && message.isNull("error")) {
+            if (turn.progress.move(TaskProgress.Stage.AUTO_PAUSED)) publish(turn);
+        } else if (turn.progress.accept(message, seq + 1)) publish(turn);
+        emit(turn.finished ? turn.withReport(raw) : raw, turn.token);
         JSONObject pp = message.optJSONObject("params");
         JSONObject u = pp == null ? null : pp.optJSONObject("update");
         if (u != null) {
@@ -346,14 +399,46 @@ public final class WbAcpClient {
         emit("{\"method\":\"wb/planStatus\",\"params\":{\"reason\":" + JSONObject.quote(kind) + "}}", turn.token);
     }
 
+    // Reject only the attempted tool. Keep the same prompt alive for its text response.
+    private void refuseDuringReport(Turn turn, JSONObject message) {
+        final JSONObject denial;
+        try { denial = turn.refusal(message); }
+        catch (org.json.JSONException invalid) { return; }
+        if (denial == null) return;
+        final String cid = connectionId;
+        final Object id = message.opt("id");
+        new Thread(() -> {
+            synchronized (this) {
+                if (active != turn || turn.finished || stopping == turn || !turn.analyzing()) return;
+            }
+            try {
+                if (denial.has("decision")) rpc("_codebuddy.ai/resolveInterruption", denial, cid);
+                else reply(cid, id, denial);
+            } catch (Exception e) { Log.w(TAG, "Tool refusal not confirmed during progress report"); }
+        }, "wb-report-refuse").start();
+    }
+
+    // Do not start another prompt or cancel this one on repeated failures.
     synchronized void checkBudget(String sid) {
         Turn turn = active;
         if (externalLane || turn == null || turn.finished || turn.budgetStopping || !turn.session.equals(sid)) return;
-        String reason = PlanGate.hold(sid);
-        if (reason.isEmpty()) return;
-        turn.budgetStopping = true;
+        if (turn.analyzing()) {
+            if (!PlanGate.canAnalyze(sid)) stopBudgetTurn(turn);
+            return;
+        }
+        JSONObject report = PlanGate.pauseReport(sid);
+        if (report == null) return;
+        turn.pauseReport = report;
         PlanGate.pause(sid);
-        planEvent(turn, reason);
+        boolean analyze = PlanGate.canAnalyze(sid);
+        emit("{\"method\":\"wb/planStatus\",\"params\":" + report +
+                ",\"wbAnalyzing\":" + analyze + "}", turn.token);
+        if (!analyze) stopBudgetTurn(turn);
+    }
+
+    private void stopBudgetTurn(Turn turn) {
+        if (turn.budgetStopping || turn.finished || active != turn) return;
+        turn.budgetStopping = true;
         new Thread(() -> {
             try { cancel(turn.token); }
             catch (Exception e) { Log.w(TAG, "Budget stop not confirmed"); }
@@ -363,7 +448,7 @@ public final class WbAcpClient {
     private void watchIdle(Turn turn) {
         main.postDelayed(() -> {
             synchronized (this) {
-                if (active != turn || turn.finished || turn.budgetStopping) return;
+                if (active != turn || turn.finished || turn.pauseReport != null) return;
                 if (!turn.progress.stage().waiting() && PlanGate.idle(turn.session, System.currentTimeMillis()))
                     planEvent(turn, "idle");
                 watchIdle(turn);
@@ -853,7 +938,7 @@ public final class WbAcpClient {
                     if (interrupted != null) {
                         if (turn.progress.move(TaskProgress.Stage.FAILED)) publish(turn);
                         if (unsent) interrupted = "{\"wbUnsent\":true," + interrupted.substring(1);
-                        emit(interrupted, turn.token);
+                        emit(turn.withReport(interrupted), turn.token);
                     }
                     active = null;
                     reader = null;
@@ -919,7 +1004,8 @@ public final class WbAcpClient {
                 if (confirmed) turn.cancellation.complete(null);
                 else turn.cancellation.completeExceptionally(new IllegalStateException("停止未确认"));
                 if (active == turn) {
-                    turn.progress.move(confirmed ? TaskProgress.Stage.STOPPED : TaskProgress.Stage.FAILED);
+                    turn.progress.move(!confirmed ? TaskProgress.Stage.FAILED :
+                            turn.budgetStopping ? TaskProgress.Stage.AUTO_PAUSED : TaskProgress.Stage.STOPPED);
                     publish(turn);
                     // 原界面已清空本地 turn，会忽略终态；停止期间重建的界面仍需收到。
                     emit(turn.stopEvent(confirmed), turn.token);

@@ -4,7 +4,7 @@
 
 **スマホの中の作業を、そのまま AI に頼めます。** WorkBuddy アカウントでログインすると、端末内のファイル整理やコマンド実行、許可した範囲でのアプリ操作ができます。エンジンは Android 端末上で動くため、PC への接続や別途 API キーの設定は不要です。
 
-**[APK をダウンロード](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk)** · Android 8.0+ · arm64-v8a · [はじめに](#quick-start)
+**[APK をダウンロード](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha86/wb-2.0.0-alpha86-arm64.apk)** · Android 8.0+ · arm64-v8a · [はじめに](#quick-start)
 
 > 例えば「ダウンロードフォルダにある今週の PDF を日付順に並べて、名前が似ているものに印を付けて。まずは一覧を見せて。ファイルは移動しないで」
 
@@ -317,6 +317,17 @@ Android の通知を許可すると、通知欄で進行状況、経過時間、
 ---
 
 ## 更新履歴
+
+**2.0.0-alpha86** · Android 8.0+ · arm64-v8a · [APK をダウンロード](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha86/wb-2.0.0-alpha86-arm64.apk) · [リリースノート](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha86)
+
+### alpha86 · 失敗時の進捗報告と方針変更 · 193
+
+alpha85 に上書きインストールできます。
+
+- 同じ種類の失敗が上限に達すると、以降のツール呼び出しを停止します。AI は同じターンで完了した作業と残りの作業を報告し、エラーの内容から原因を分析して次の手順を提案します。
+- 報告には取得済みの結果のみを使います。ポイントを消費する場合があります。途中で停止することもできます。報告が届かない場合は、端末に記録された実行結果と対処のヒントを表示します。
+- 計画の修正や方針変更を選ぶと、入力欄が表示されます。新しい方針を送信すると、チャットの下書きを残したまま同じ会話で計画を立て直します。
+- 計画の文面だけでファイルの読み取り専用モードが有効になる問題を修正しました。カードで実行範囲を選択できます。従来の権限確認は引き続き有効です。
 
 **2.0.0-alpha85** · Android 8.0+ · arm64-v8a · [APK をダウンロード](https://github.com/lujiankai/wbmobile/releases/download/v2.0.0-alpha85/wb-2.0.0-alpha85-arm64.apk) · [リリースノート](https://github.com/lujiankai/wbmobile/releases/tag/v2.0.0-alpha85)
 

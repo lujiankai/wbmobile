@@ -20,6 +20,7 @@
     <string name="stage_stopping">停止中</string>
     <string name="stage_done">タスクが完了しました</string>
     <string name="stage_failed">タスクが完了しませんでした</string>
+    <string name="stage_auto_paused">タスクを自動停止しました。詳細を確認</string>
     <string name="stage_stopped">タスクを停止しました</string>
     <string name="service_failed">ローカルサービスを起動できません。認証情報の保存先とポートを確認してください。</string>
     <string name="missing_name">name がありません</string>

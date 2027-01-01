@@ -18,21 +18,13 @@ class PlanDraft {
   bool adjusting = false;
   PlanDraft({this.readOnly = false});
 
-  // Reading a balance in another app still needs navigation and screenshots.
-  // Only suggest the file whitelist when the task actually concerns files.
-  static bool suggestsReadOnly(String text) {
-    bool matches(String pattern) =>
-        RegExp(pattern, caseSensitive: false).hasMatch(text);
-    final files = matches(
-      r'文件|目录|路径|文档|报表|日志|/sdcard/|/storage/|\b(files?|folders?|directories|directory|logs?)\b|ファイル|フォルダ|ディレクトリ|파일|폴더|디렉터리',
-    );
-    final phone = matches(
-      r'虚拟屏|主屏|手机界面|支付宝|微信|小程序|点击|点按|截屏|截图|应用内|vscreen|virtual screen|screenshot|tap on|仮想画面|スクリーンショット|가상 화면|스크린샷',
-    );
-    return files &&
-        !phone &&
-        matches(r'只读|仅读|仅查看|不修改|不要修改|read[ -]only|読み取りのみ|읽기 전용');
-  }
+  // Only the user-operated switch can restrict the plan to file tools.
+  PlanDraft forResume() => PlanDraft(readOnly: readOnly)
+    ..dir = dir
+    ..calls = calls
+    ..credits = credits
+    ..failures = failures
+    ..idle = idle;
 
   Map<String, dynamic>? limits() {
     final n = int.tryParse(calls),
@@ -57,7 +49,7 @@ class PlanDraft {
       return null;
     }
     return {
-      if (readOnly) 'readOnly': true,
+      'readOnly': readOnly,
       if (readOnly && dir.trim().isNotEmpty) 'dir': dir.trim(),
       if (n > 0) 'maxTools': n,
       if (c > 0) 'maxCredits': c,
@@ -73,12 +65,14 @@ class PlanDialog extends StatefulWidget {
     required this.question,
     required this.send,
     this.draft,
+    this.enginePlanOnly = false,
     this.stop,
     this.hide,
   });
   final AskQuestion question;
   final PlanSend send;
   final PlanDraft? draft;
+  final bool enginePlanOnly;
   final VoidCallback? stop;
   final VoidCallback? hide;
   @override
@@ -86,12 +80,39 @@ class PlanDialog extends StatefulWidget {
 }
 
 class _PlanDialogState extends State<PlanDialog> {
-  late final draft =
-      widget.draft ??
-      PlanDraft(readOnly: PlanDraft.suggestsReadOnly(widget.question.text));
+  late final draft = widget.draft ?? PlanDraft();
   bool sending = false, failed = false, invalid = false;
   bool expanded = false;
   String? failureReason;
+  final _adjustFocus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    if (draft.adjusting) _focusEditor();
+  }
+
+  void _focusEditor() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !draft.adjusting || sending) return;
+      _adjustFocus.requestFocus();
+    });
+  }
+
+  void _edit(bool active) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      draft.adjusting = active;
+      failed = invalid = false;
+    });
+    if (active) _focusEditor();
+  }
+
+  @override
+  void dispose() {
+    _adjustFocus.dispose();
+    super.dispose();
+  }
 
   Future<void> submit(String value) async {
     if (sending) return;
@@ -104,7 +125,7 @@ class _PlanDialogState extends State<PlanDialog> {
         });
         return;
       }
-      if (settings.isNotEmpty) value += '\n${jsonEncode(settings)}';
+      value += '\n${jsonEncode(settings)}';
     }
     setState(() {
       sending = true;
@@ -159,15 +180,7 @@ class _PlanDialogState extends State<PlanDialog> {
   Widget limits() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      SwitchListTile.adaptive(
-        contentPadding: EdgeInsets.zero,
-        dense: true,
-        title: Text(tr.planReadOnly),
-        value: draft.readOnly,
-        onChanged: sending ? null : (v) => setState(() => draft.readOnly = v),
-      ),
       if (draft.readOnly) ...[
-        Text(tr.planReadHint, style: TextStyle(color: Wb.dim, fontSize: 12)),
         field(tr.planDir, draft.dir, (s) => draft.dir = s, path: true),
       ],
       field(tr.planCallCap, draft.calls, (s) => draft.calls = s),
@@ -205,10 +218,7 @@ class _PlanDialogState extends State<PlanDialog> {
             child: Text(lang.planPause),
           ),
           if (editing) ...[
-            TextButton(
-              onPressed: () => setState(() => draft.adjusting = false),
-              child: Text(lang.cancel),
-            ),
+            TextButton(onPressed: () => _edit(false), child: Text(lang.cancel)),
             FilledButton(
               onPressed: blank
                   ? null
@@ -219,7 +229,7 @@ class _PlanDialogState extends State<PlanDialog> {
             ),
           ] else ...[
             OutlinedButton(
-              onPressed: () => setState(() => draft.adjusting = true),
+              onPressed: () => _edit(true),
               child: Text(lang.planAdjust),
             ),
             OutlinedButton(
@@ -252,6 +262,7 @@ class _PlanDialogState extends State<PlanDialog> {
               children: [
                 Flexible(
                   child: SingleChildScrollView(
+                    key: ValueKey(editing),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -265,7 +276,7 @@ class _PlanDialogState extends State<PlanDialog> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                lang.planCardTitle,
+                                editing ? lang.planAdjust : lang.planCardTitle,
                                 style: TextStyle(
                                   fontSize: 16,
                                   color: Wb.text,
@@ -281,7 +292,7 @@ class _PlanDialogState extends State<PlanDialog> {
                               ),
                           ],
                         ),
-                        if (!typing)
+                        if (!editing)
                           Container(
                             width: double.infinity,
                             padding: const EdgeInsets.all(12),
@@ -304,7 +315,7 @@ class _PlanDialogState extends State<PlanDialog> {
                             child: TextFormField(
                               key: const ValueKey('plan-adjustment'),
                               initialValue: draft.adjustment,
-                              autofocus: true,
+                              focusNode: _adjustFocus,
                               enabled: !sending,
                               minLines: 2,
                               maxLines: typing ? 3 : 5,
@@ -324,6 +335,30 @@ class _PlanDialogState extends State<PlanDialog> {
                             lang.planNote,
                             style: TextStyle(color: Wb.dim, fontSize: 12),
                           ),
+                          SwitchListTile.adaptive(
+                            key: const ValueKey('plan-file-only'),
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            title: Text(lang.planReadOnly),
+                            subtitle: Text(
+                              draft.readOnly
+                                  ? lang.planReadHint
+                                  : lang.planNormalScope,
+                              style: TextStyle(color: Wb.dim, fontSize: 12),
+                            ),
+                            value: draft.readOnly,
+                            onChanged: sending
+                                ? null
+                                : (v) => setState(() {
+                                    draft.readOnly = v;
+                                    invalid = false;
+                                  }),
+                          ),
+                          if (widget.enginePlanOnly)
+                            Text(
+                              lang.planEngineOnly,
+                              style: TextStyle(color: Wb.warn, fontSize: 12),
+                            ),
                           TextButton.icon(
                             onPressed: sending
                                 ? null
@@ -332,11 +367,7 @@ class _PlanDialogState extends State<PlanDialog> {
                               expanded ? Icons.expand_less : Icons.tune,
                               size: 18,
                             ),
-                            label: Text(
-                              draft.readOnly
-                                  ? '${lang.planLimits} · ${lang.planReadOnly}'
-                                  : lang.planLimits,
-                            ),
+                            label: Text(lang.planLimits),
                           ),
                           if (expanded) limits(),
                         ],
@@ -359,6 +390,100 @@ class _PlanDialogState extends State<PlanDialog> {
                 if (!short) controls,
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A redirected task is a new user turn. It must not overwrite the composer.
+class DirectionDialog extends StatefulWidget {
+  const DirectionDialog({
+    super.key,
+    required this.initial,
+    required this.onChanged,
+  });
+  final String initial;
+  final ValueChanged<String> onChanged;
+  @override
+  State<DirectionDialog> createState() => _DirectionDialogState();
+}
+
+class _DirectionDialogState extends State<DirectionDialog> {
+  late String text = widget.initial;
+  @override
+  Widget build(BuildContext context) {
+    final short =
+        MediaQuery.sizeOf(context).height -
+            MediaQuery.viewInsetsOf(context).bottom <
+        390;
+    return Dialog(
+      backgroundColor: Wb.surface,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 500),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                tr.planChange,
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                  color: Wb.text,
+                ),
+              ),
+              if (!short)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    tr.planDirectionInfo,
+                    style: TextStyle(color: Wb.dim, fontSize: 13),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const ValueKey('plan-direction-input'),
+                autofocus: true,
+                initialValue: widget.initial,
+                minLines: short ? 2 : 3,
+                maxLines: short ? 3 : 6,
+                maxLength: 2000,
+                onChanged: (v) {
+                  widget.onChanged(v);
+                  setState(() => text = v);
+                },
+                decoration: InputDecoration(
+                  hintText: tr.planDirectionHint,
+                  border: const OutlineInputBorder(),
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: Text(tr.cancel),
+                    ),
+                    FilledButton(
+                      onPressed: text.trim().isEmpty
+                          ? null
+                          : () => Navigator.pop(context, text.trim()),
+                      child: Text(tr.planDirectionSend),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),

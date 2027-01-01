@@ -325,6 +325,22 @@ public class PlanGateTest {
         assertNotNull(PlanGate.denyReason(SID, "Read"));
     }
 
+    @Test public void normalApprovalAndDelegationReleaseOnlyTheFileRestriction() throws Exception {
+        for (String action : new String[]{PlanGate.TOKEN_APPROVE, PlanGate.TOKEN_DELEGATE}) {
+            PlanGate.beginTask(SID, "按计划查看日志，不修改原文件");
+            askPlan("files");
+            answer("files", action + "\n{\"readOnly\":true,\"dir\":\"/docs\"}");
+            assertNotNull(PlanGate.denyReason(SID, "Bash", "no-script"));
+            askPlan("adjusted");
+            assertNotNull(PlanGate.denyReason(SID, "Bash", "before-ack"));
+            PlanGate.acceptReply(SID, answers("adjusted", action + "\n{\"readOnly\":false,\"maxTools\":2}"), true);
+            assertNull(PlanGate.denyReason(SID, "ToolSearch", "discovery"));
+            assertNull(PlanGate.denyReason(SID, "Bash", "phone"));
+            assertNotNull(PlanGate.denyReason(SID, "Bash", "over-limit"));
+            assertEquals("tools", PlanGate.hold(SID));
+        }
+    }
+
     @Test public void scopedFileAccessAndNewApproval() throws Exception {
         withLimits(new JSONObject().put("dir", "/docs"));
         assertNull(PlanGate.denyReason(SID, "Read", "r", false, "/docs/in.txt"));
@@ -363,6 +379,100 @@ public class PlanGateTest {
             assertEquals("", PlanGate.onToolResult(SID,"Read",cause,true,cause));
         }
         assertEquals("", PlanGate.hold(SID));
+    }
+
+    @Test public void analysisAfterFailuresIsTextOnlyAndCannotOutliveBudget() throws Exception {
+        withLimits(new JSONObject().put("maxFailures", 1).put("maxCredits", 3));
+        assertNull(PlanGate.denyReason(SID, "Bash", "attempt"));
+        String instruction = PlanGate.onToolResult(SID, "Bash", "attempt", true, "compile", "TS2304");
+        assertTrue(instruction.contains("错误证据"));
+        assertTrue(instruction.contains("未完成"));
+        WbAcpClient.Turn turn = new WbAcpClient.Turn("token", SID, 17);
+        turn.pauseReport = PlanGate.pauseReport(SID);
+        PlanGate.pause(SID);
+        assertTrue(PlanGate.canAnalyze(SID));
+        assertTrue(turn.analyzing());
+        for (String tool : new String[]{"Bash", "Read", "AskUserQuestion","ToolSearch"})
+            assertEquals(instruction,PlanGate.denyReason(SID,tool,"x",false));
+        assertTrue(turn.needsApproval(new JSONObject().put("method","_codebuddy.ai/question")));
+        JSONObject text = new JSONObject().put("method","session/update").put("params",new JSONObject()
+                .put("sessionId",SID).put("update",new JSONObject().put("sessionUpdate","agent_message_chunk")));
+        assertTrue(turn.accept(text));
+        assertFalse(turn.needsApproval(text));
+        JSONObject question = new JSONObject().put("id", 7).put("method", "_codebuddy.ai/question");
+        assertEquals("cancelled", turn.refusal(question).getString("outcome"));
+        assertNull(turn.refusal(question));
+        JSONObject permission = new JSONObject().put("id", 8).put("method", "session/request_permission");
+        assertEquals("cancelled", turn.refusal(permission).getJSONObject("outcome").getString("outcome"));
+        JSONObject ir = new JSONObject().put("sessionUpdate", "interruption_request").put("toolCallId", "t1")
+                .put("interruptionId", "i1");
+        JSONObject params = new JSONObject().put("sessionId", "other").put("update", ir);
+        JSONObject event = new JSONObject().put("method", "session/update").put("params", params);
+        assertNull(turn.refusal(event));
+        params.put("sessionId", SID);
+        assertEquals("deny", turn.refusal(event).getString("decision"));
+        params.put("update", new JSONObject().put("_meta", new JSONObject().put("codebuddy.ai/interruptionRequest", ir)));
+        assertNull(turn.refusal(event));
+        ir.put("interruptionId", "i2");
+        assertEquals("deny", turn.refusal(event).getString("decision"));
+        assertTrue(turn.accept(text));
+        assertTrue(turn.analyzing());
+        PlanGate.usage(SID, 3.0);
+        assertFalse(PlanGate.canAnalyze(SID));
+        JSONObject result = new JSONObject().put("id",17).put("result",new JSONObject().put("stopReason","end_turn"));
+        assertTrue(turn.accept(result));
+        assertEquals("failures",new JSONObject(turn.withReport(result.toString())).getJSONObject("wbPlanStop").getString("reason"));
+        PlanGate.beginTask(SID, "改变方案");
+        assertFalse(PlanGate.canAnalyze(SID));
+        assertNotNull(PlanGate.denyReason(SID, "Bash", "before-replan"));
+        askPlan("new-card");
+    }
+
+    @Test public void depletedToolBudgetStillAllowsTextAfterFailure() throws Exception {
+        withLimits(new JSONObject().put("maxFailures", 1).put("maxTools", 1));
+        assertNull(PlanGate.denyReason(SID, "Bash", "last"));
+        PlanGate.onToolResult(SID, "Bash","last",true);
+        assertTrue(PlanGate.canAnalyze(SID));
+        assertEquals(PlanGate.ANALYZE_FAILURE, PlanGate.denyReason(SID, "Read", "blocked"));
+    }
+
+    @Test public void failureReportContainsProgressWithoutFileNamesAndSurvivesCancellation() throws Exception {
+        withLimits(new JSONObject().put("maxFailures", 2));
+        assertNull(PlanGate.denyReason(SID, "Read", "ok", false, "/private/name"));
+        PlanGate.onToolResult(SID, "Read", "ok", false);
+        assertNull(PlanGate.denyReason(SID, "Read", "pending", false, "/private/pending"));
+        for (String cid : new String[]{"bad1","bad2"}) {
+            assertNull(PlanGate.denyReason(SID, "Read", cid, false, "/private/file"));
+            PlanGate.onToolResult(SID, "Read", cid, true, "permission", "EACCES");
+        }
+        PlanGate.pause(SID);
+        JSONObject report = PlanGate.pauseReport(SID);
+        assertEquals("failures", report.getString("reason"));
+        assertEquals("Read", report.getString("tool"));
+        assertEquals("permission", report.getString("cause"));
+        assertEquals("bad2", report.getString("call"));
+        assertEquals("EACCES", report.getString("diagnostic"));
+        assertEquals(2, report.getInt("count"));
+        assertEquals(1, report.getInt("done"));
+        assertEquals(2, report.getInt("failed"));
+        assertEquals(1, report.getInt("pending"));
+        assertFalse(report.toString().contains("private"));
+        WbAcpClient.Turn turn = new WbAcpClient.Turn("token", SID, 12);
+        turn.pauseReport = report;
+        for (boolean confirmed : new boolean[]{true,false})
+            assertEquals("bad2",new JSONObject(turn.stopEvent(confirmed)).getJSONObject("wbPlanStop").getString("call"));
+        PlanGate.beginTask(SID,"重新规划");
+        assertNull(PlanGate.pauseReport(SID));
+    }
+
+    @Test public void unknownErrorDetailsAreNotExposedByTheReport() throws Exception {
+        withLimits(new JSONObject().put("maxFailures", 1));
+        assertNull(PlanGate.denyReason(SID,"Bash","id"));
+        PlanGate.onToolResult(SID, "Bash", "id", true, "user-input", "exit 1 sensitive output");
+        JSONObject report = PlanGate.pauseReport(SID);
+        assertEquals("other",report.getString("cause"));
+        assertEquals("",report.getString("diagnostic"));
+        assertFalse(report.toString().contains("sensitive"));
     }
 
     @Test public void failedCallsAreGroupedByTarget() throws Exception {

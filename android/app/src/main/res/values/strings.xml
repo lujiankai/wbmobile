@@ -21,6 +21,7 @@
     <string name="stage_stopping">Stopping</string>
     <string name="stage_done">Task complete</string>
     <string name="stage_failed">Task incomplete</string>
+    <string name="stage_auto_paused">Task paused · View report</string>
     <string name="stage_stopped">Task stopped</string>
     <string name="service_failed">Couldn’t start the local service. Check credential storage and the port.</string>
     <string name="missing_name">Missing name</string>

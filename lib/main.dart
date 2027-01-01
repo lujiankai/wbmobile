@@ -232,6 +232,30 @@ class Msg {
   String confirmedPlan = '';
   String proposedPlan = '';
   String planStatus = '';
+  String directionDraft = '';
+  bool analyzing = false;
+  bool receivedAnalysis = false;
+  Map<String, dynamic>? pauseReport;
+
+  void applyPause(Object? raw) {
+    if (raw is! Map || !const {'tools', 'credits', 'failures'}.contains(raw['reason'])) return;
+    planStatus = raw['reason'] as String;
+    // Only keep the bounded metadata the local gate emits. Never cache tool input or stderr.
+    pauseReport = {
+      'reason': planStatus,
+      for (final key in ['count','limit','done','failed','pending'])
+        if (raw[key] is num && (raw[key] as num).isFinite && raw[key] >= 0) key: raw[key],
+      for (final key in ['call','tool','cause','diagnostic'])
+        if (raw[key] is String && RegExp(r'^[A-Za-z0-9_.:-]{1,160}$|^exit -?[0-9]{1,5}$').hasMatch(raw[key])) key: raw[key],
+    };
+    final call = pauseReport!['call'];
+    if (planStatus == 'failures' && call != null) {
+      for (final item in tools.where((t) => t.id == call)) {
+        item.done = item.failed = true;
+        item.stopped = false;
+      }
+    }
+  }
   bool reviewOpen = false;
   PlanDraft? limits;
   int ms = 0;
@@ -873,6 +897,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (bot.requestId.isNotEmpty) 'request': bot.requestId,
       if (bot.messageId.isNotEmpty) 'message': bot.messageId,
       if (bot.credits != null) 'c': bot.credits,
+      if (bot.pauseReport != null) 'pauseReport': bot.pauseReport,
+      if (bot.pauseReport != null && bot.failed) 'stopUnconfirmed': true,
+      if (bot.receivedAnalysis) 'analysisReceived': true,
       ...?bot.receipt,
     };
     final fresh = _activity.add(entry);
@@ -891,14 +918,26 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       for (final r in rows)
         if (r['message'] != null) r['message']: r,
     };
+    final byCall = {
+      for (final row in rows)
+        if (row['pauseReport'] is Map && row['pauseReport']['call'] != null)
+          row['pauseReport']['call']: row,
+    };
     final seen = <Activity>{};
     var replayCost = 0.0;
     for (final msg in messages.reversed) {
       if (msg.role != 'bot') continue;
-      final row = requests[msg.requestId] ?? replies[msg.messageId];
+      final row = msg.tools.map((t) => byCall[t.id]).nonNulls.firstOrNull ??
+          requests[msg.requestId] ?? replies[msg.messageId];
       if (row != null && seen.add(row)) {
         if (row['turnId'] != null || row['skip'] == true) msg.receipt = row;
         msg.credits ??= (row['c'] as num?)?.toDouble();
+        msg.applyPause(row['pauseReport']);
+        if (msg.pauseReport != null) {
+          msg.receivedAnalysis = row['analysisReceived'] == true;
+          msg.failed = row['stopUnconfirmed'] == true;
+          msg.stopped = !msg.failed;
+        }
       }
       replayCost += msg.credits ?? 0;
     }
@@ -1626,7 +1665,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   /// 工具栏命令和正在编辑的草稿相互独立。
-  Future<bool> _sendText(String text, {bool isCmd = false}) async {
+  Future<bool> _sendText(String text, {bool isCmd = false, PlanDraft? resumeLimits}) async {
     if (!_ready || _busy || _stopping || _uploading) return false;
     if (_scopeConflict) {
       _notice(tr.accountMismatch);
@@ -1634,13 +1673,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     setState(() => _preparing = true);
     try {
-      return await _prepareSend(text, isCmd: isCmd);
+      return await _prepareSend(text, isCmd: isCmd, resumeLimits: resumeLimits);
     } finally {
       if (mounted) setState(() => _preparing = false);
     }
   }
 
-  Future<bool> _prepareSend(String text, {required bool isCmd}) async {
+  Future<bool> _prepareSend(String text, {required bool isCmd, PlanDraft? resumeLimits}) async {
     final draft = isCmd ? ChatDraft(text, const []) : _draft;
     text = text.trim();
     if (text.isEmpty) return false;
@@ -1802,10 +1841,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     _lastTurnInfo = null;
 
-    final previous = _msgs.lastOrNull;
     final bot = Msg(role: 'bot')
-      ..limits = previous != null && previous.planStatus.isNotEmpty && previous.planStatus != 'idle'
-          ? previous.limits : null
+      ..limits = resumeLimits?.forResume()
       ..t0 = DateTime.now()
       ..model = _modelId
       ..receipt = skip && _memEnabled && !command ? {'skip':true,'sid':sid0}:receipt
@@ -2142,6 +2179,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         reply?.stopped = true;
       } else if (t == 'tool_call') {
         final msg = slot('bot', mid);
+        final request = acpId(u, 'requestId');
+        if (request.isNotEmpty) msg.requestId = request;
+        if (mid.isNotEmpty) msg.messageId = mid;
         final raw = u['rawInput'];
         if (raw is Map) {
           final plans = AskQuestion.parse(raw['questions']).where((q) => q.isPlan);
@@ -2191,12 +2231,32 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Future<void> _interruptPlan(bool redirect) async {
     final task = _active;
     if (task == null || _stopping) return;
-    task.planStatus = redirect ? 'redirect' : 'pause';
+    if (task.pauseReport == null) task.planStatus = redirect ? 'redirect' : 'pause';
     await _stop();
     if (mounted && !_busy && !task.failed && redirect) {
-      _notice(tr.planChangeHint);
-      _composeFocus.requestFocus();
+      await _editDirection(task);
     }
+  }
+
+  Future<void> _editDirection(Msg task) async {
+    final sid = _bus.sessionId;
+    if (!mounted || _msgs.lastOrNull != task || _busy) return;
+    _composeFocus.unfocus();
+    final revised = await showDialog<String>(
+      context: context,
+      builder: (ctx) => DirectionDialog(
+        initial: task.directionDraft,
+        onChanged: (text) => task.directionDraft = text,
+      ),
+    );
+    if (!mounted || revised == null || sid != _bus.sessionId || _msgs.lastOrNull != task) return;
+    if (!_ready || _busy || _stopping || _uploading) {
+      _notice(tr.planDirectionSaved);
+      return;
+    }
+    final sent = await _sendText('${tr.planDirectionPrompt}\n\n$revised',
+        isCmd: true, resumeLimits: task.limits);
+    if (sent) task.directionDraft = '';
   }
 
   Future<void> _stop() async {
@@ -2218,6 +2278,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _finishTurn({String? error, Object? engineError, bool stopped = false, bool unsent = false}) {
     final bot = _active;
     if (!mounted || bot == null) return;
+    if (bot.pauseReport != null && error == null) stopped = true;
+    bot.analyzing = false;
     final refund = _refundTurn;
     final learn = _learnOnSuccess;
     _refundTurn = null;
@@ -2314,6 +2376,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
     if (error != null) unawaited(_checkExpiry());
+    if (!_stickBottom && bot.pauseReport != null) _notice(_holdLabel(bot.planStatus));
     _toBottom();
     if (_pendingReconnect) _afterSkillsChange();
   }
@@ -2389,12 +2452,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final current = _active;
       if (current != null && params is Map) {
         setState(() {
-          current.planStatus = params['reason']?.toString() ?? '';
-          if (current.planStatus != 'idle') _stopping = true;
+          if (params['reason'] == 'idle' && current.pauseReport == null) {
+            current.planStatus = 'idle';
+          } else {
+            current.applyPause(params);
+            if (current.pauseReport != null) {
+              current.analyzing = e.json['wbAnalyzing'] == true;
+              if (!current.analyzing) _stopping = true;
+            }
+          }
         });
       }
       return;
     }
+    if (e.isTurnResult || e.isTransportError) _active?.applyPause(e.json['wbPlanStop']);
     if (e.isTurnResult) {
       final result = e.json['result'];
       final reason = result is Map ? result['stopReason'] : null;
@@ -2519,7 +2590,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (!wasConfirmed && bot.compact.confirmed) bot.percent = null;
         return;
       }
-      if (txt.isNotEmpty) setState(() => bot.text += txt);
+      if (txt.isNotEmpty) {
+        setState(() {
+          if (bot.analyzing && !bot.receivedAnalysis && txt.trim().isNotEmpty) {
+            if (bot.text.trim().isNotEmpty) bot.text += '\n\n';
+            bot.receivedAnalysis = true;
+          }
+          bot.text += txt;
+        });
+      }
     } else if (t == 'agent_thought_chunk') {
       final txt = chunkText(u['content']);
       if (txt.isNotEmpty) setState(() => bot.thoughts += txt);
@@ -2588,9 +2667,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         final draft = turn.limits ??= PlanDraft();
         draft.adjustment = '';
         draft.adjusting = false;
-        if (PlanDraft.suggestsReadOnly('$_activeUserText\n${question.text}')) {
-          draft.readOnly = true;
-        }
         turn.proposedPlan = question.text;
         while (_active == turn && !_stopping) {
           if (!mounted) return;
@@ -2599,6 +2675,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             barrierDismissible: false,
             builder: (ctx) => PlanDialog(
               question: question, draft: draft,
+              enginePlanOnly: _cfg('mode') == 'plan',
               hide: () => Navigator.pop(ctx, true),
               stop: () { if (_active == turn) unawaited(_stop()); },
               send: (answers) async {
@@ -2757,6 +2834,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             if (_busy && _hiddenPlan != null)
               TextButton.icon(onPressed: _stopping ? null : _restorePlan,
                 icon: const Icon(Icons.fact_check_outlined), label: Text(tr.planWaiting)),
+            if (_busy && _active?.analyzing == true)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+                child: Text(tr.planAnalysisNotice, style: TextStyle(color: Wb.dim, fontSize: 12)),
+              ),
             if (_busy && _active?.planStatus == 'idle')
               Text(tr.planIdle, style: TextStyle(color: Wb.warn, fontSize: 12)),
             if (_busy && _planExpanded && _msgs.isNotEmpty)
@@ -3402,11 +3484,88 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _ => tr.planPaused,
   };
 
+  Widget _pauseSummary(Msg m) {
+    final report = m.pauseReport!;
+    final repeated = m.planStatus == 'failures';
+    final count = report['count'];
+    final tool = report['tool'] ?? m.tools.where((t) => t.failed).lastOrNull?.displayName ?? tr.tool;
+    final diagnostic = report['diagnostic'];
+    final recent = m.tools.reversed.where((t) => t.done && !t.failed && !t.stopped &&
+        !t.isDiscovery && t.name != 'AskUserQuestion').take(3).toList().reversed;
+    final hint = switch (report['cause']) {
+      'permission' => tr.pausePermission,
+      'missing' => tr.pauseMissing,
+      'space' => tr.pauseSpace,
+      'timeout' => tr.pauseTimeout,
+      'network' => tr.pauseNetwork,
+      'memory' => tr.pauseMemory,
+      'dependency' => tr.pauseDependency,
+      'compile' => tr.pauseCompile,
+      'build' => tr.pauseBuild,
+      _ => tr.pauseUnknown,
+    };
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8, bottom: 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Wb.warn.withValues(alpha: .07),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Wb.warn.withValues(alpha: .32)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.pause_circle_outline, size: 18, color: Wb.warn),
+          const SizedBox(width: 6),
+          Expanded(child: Text(tr.pauseReport, style: TextStyle(fontWeight: FontWeight.bold, color: Wb.text))),
+        ]),
+        const SizedBox(height: 6),
+        Text(repeated && count != null ? tr.pauseRepeated(tool.toString(), '$count') : _holdLabel(m.planStatus),
+            style: TextStyle(color: Wb.text, height: 1.45)),
+        if (repeated && !m.receivedAnalysis) Text(tr.planAnalysisEmpty,
+            style: TextStyle(color: Wb.dim, fontSize: 13)),
+        if (repeated && !m.receivedAnalysis) Text([if (diagnostic != null) diagnostic, hint].join(' · '),
+            style: TextStyle(color: Wb.text, height: 1.45)),
+        if (!repeated && count is num && report['limit'] is num)
+          Text('${fmtCredits(count.toDouble())} / ${fmtCredits((report['limit'] as num).toDouble())}'),
+        const SizedBox(height: 5),
+        if (report['done'] != null && report['failed'] != null && report['pending'] != null)
+          Text(tr.pauseBreakdown('${report['done']}', '${report['failed']}', '${report['pending']}'),
+              style: TextStyle(color: Wb.dim, fontSize: 13))
+        else if (m.tools.isNotEmpty) _planStats(m),
+        for (final item in recent)
+          Text('${tr.completed} · ${item.displayName}', maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: Wb.dim, fontSize: 13)),
+        Text(m.failed ? tr.pauseUnconfirmed : tr.pauseKept,
+            style: TextStyle(color: m.failed ? Wb.err : Wb.dim, fontSize: 13)),
+        if (repeated && !m.receivedAnalysis && !_busy && _msgs.lastOrNull == m && !m.failed)
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _input,
+            builder: (_, value, child) => value.text.isEmpty && _attach.isEmpty
+                ? child! : const SizedBox.shrink(),
+            child: TextButton.icon(
+              onPressed: !_ready || _uploading ? null : () {
+                if (!_draft.isEmpty) return;
+                final details = [tool, if (diagnostic != null) diagnostic].join(' · ');
+                final question = '$details\n$hint\n${tr.pauseRequest}';
+                _input.value = TextEditingValue(text: question,
+                    selection: TextSelection.collapsed(offset: question.length));
+                _composeFocus.requestFocus();
+              },
+              icon: const Icon(Icons.edit_note, size: 18),
+              label: Text(tr.pauseDraft),
+            ),
+          ),
+      ]),
+    );
+  }
+
   Widget _planReview(Msg m) {
     final paused = !m.failed && (m.stopped || m.planStatus.isNotEmpty);
     final plan = m.confirmedPlan.isNotEmpty ? m.confirmedPlan : m.proposedPlan;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (paused) Text(_holdLabel(m.planStatus), style: TextStyle(color:Wb.warn,fontSize:13)),
+      if (m.pauseReport != null) _pauseSummary(m)
+      else if (paused) Text(_holdLabel(m.planStatus), style: TextStyle(color:Wb.warn,fontSize:13)),
       if (plan.isNotEmpty || m.tools.isNotEmpty) ...[
         TextButton.icon(
           onPressed: () => setState(() => m.reviewOpen = !m.reviewOpen),
@@ -3427,10 +3586,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         Wrap(children:[
           TextButton.icon(
             icon: const Icon(Icons.play_arrow, size:16),
-            onPressed: !_ready || _uploading ? null : () => _sendText(tr.planResumeText, isCmd:true),
+            onPressed: !_ready || _uploading ? null : () => _sendText(tr.planResumeText, isCmd: true, resumeLimits: m.limits),
             label: Text(tr.planResume),
           ),
-          TextButton(onPressed: () => _composeFocus.requestFocus(),child:Text(tr.planChange)),
+          OutlinedButton.icon(
+            onPressed: () => _editDirection(m),
+            icon: const Icon(Icons.edit_note, size: 18),
+            label: Text(tr.planChange),
+          ),
         ]),
     ]);
   }
@@ -3563,6 +3726,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final bot = _msgs.isEmpty ? null : _msgs.last;
     final thinking = (bot?.text ?? '').isEmpty;
     if (_stopping) return tr.stopping;
+    if (bot?.analyzing == true) return tr.planAnalyzing;
     if (bot?.manualCompact == true) return tr.compacting;
     if (steps == 0 || bot!.tools.every((tool) => tool.done)) {
       return thinking ? tr.thinking : tr.writing;
@@ -4077,10 +4241,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         children: [
           if (m.thoughts.isNotEmpty) _thoughtLine(m),
           if (m.tools.isNotEmpty) _toolsLine(m),
+          if (m.text.isNotEmpty) _answerLine(m),
           if (!m.streaming && (m.confirmedPlan.isNotEmpty || m.proposedPlan.isNotEmpty ||
               m.planStatus.isNotEmpty || m.stopped)) _planReview(m),
-          if (m.text.isNotEmpty) _answerLine(m),
-          if (m.text.isEmpty && !m.streaming)
+          if (m.text.isEmpty && !m.streaming && m.pauseReport == null)
             Text(
                 m.stopped ? tr.stopped : m.isSummary
                     ? tr.compactedNote
@@ -4326,7 +4490,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         final t = m.tools[i];
         rows.add(_step(tr.stepNumber((i + 1).toString()), '${t.state(m)} · ${t.displayName}', t.color));
       }
-      if (m.text.isNotEmpty || m.isSummary || m.stopped) {
+      if (m.pauseReport != null && !m.streaming) {
+        rows.add(_pauseSummary(m));
+      } else if (m.text.isNotEmpty || m.isSummary || m.stopped) {
         final state = m.stopped ? tr.stopped : m.streaming ? tr.streaming : m.failed ? tr.interrupted : tr.completed;
         final label = m.isSummary ? tr.contextCompacted : m.stopped && m.text.isEmpty ? tr.stopped : tr.charsAndState(m.text.length.toString(), state);
         rows.add(_step(tr.reply, label, m.failed ? Wb.err : m.stopped ? Wb.dim : Wb.accent));
